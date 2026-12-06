@@ -27,8 +27,8 @@
 /**
  * ScriptData
  * SDName:      Boss_Buru
- * SD%Complete: 70
- * SDComment:   Timers; Kill eggs on transform NYI; Egg explode damage and Buru stun are missing
+ * SD%Complete: 75
+ * SDComment:   Timers; Buru stun is missing
  * SDCategory:  Ruins of Ahn'Qiraj
  * EndScriptData
  */
@@ -50,8 +50,11 @@ enum
 
     // egg spells
     SPELL_SUMMON_HATCHLING  = 1881,
-    SPELL_EXPLODE           = 19593,
+    SPELL_EXPLODE           = 19593,                    // Dummy, 25 yard radius
+    SPELL_EXPLOSION         = 5255,                     // The damage of the explosion, cast with a custom value on players
     SPELL_BURU_EGG_TRIGGER  = 26646,
+
+    EXPLODE_DAMAGE_BURU     = 45000,                    // Warcraft Wiki; CMaNGOS and VMaNGOS use 15% of his health
 
     // npcs
     NPC_BURU_EGG_TRIGGER    = 15964,
@@ -61,6 +64,8 @@ enum
     PHASE_EGG               = 1,
     PHASE_TRANSFORM         = 2,
 };
+
+static const float fExplodeRadius = 25.0f;              // Radius of SPELL_EXPLODE
 
 struct boss_buru : public CreatureScript
 {
@@ -258,18 +263,60 @@ struct npc_buru_egg : public CreatureScript
             }
         }
 
+        // The explosion hits the players within 25 yards of the egg. They take
+        // 100 damage at the edge and up to 500 next to the egg. The formula is
+        // the one CMaNGOS and VMaNGOS use.
+        void SpellHitTarget(Unit* pTarget, const SpellEntry* pSpell) override
+        {
+            if (SD3_SpellId(pSpell) != SPELL_EXPLODE || pTarget->GetTypeId() != TYPEID_PLAYER)
+            {
+                return;
+            }
+
+            float fDistance = std::min(CombatDistanceBetween(*m_creature, *pTarget, false), fExplodeRadius);
+            int32 iDamage = int32(100.0f + (fExplodeRadius - fDistance) / fExplodeRadius * 400.0f);
+            m_creature->CastCustomSpell(pTarget, SPELL_EXPLOSION, &iDamage, nullptr, nullptr, true);
+        }
+
+        // Buru's transform also hits the eggs (spell_script_target). The eggs
+        // that are left hatch and disappear without exploding, as in CMaNGOS.
+        void SpellHit(Unit* /*pCaster*/, const SpellEntry* pSpell) override
+        {
+            if (SD3_SpellId(pSpell) == SPELL_BURU_TRANSFORM)
+            {
+                DoCastSpellIfCan(m_creature, SPELL_SUMMON_HATCHLING, CAST_TRIGGERED, m_creature->GetObjectGuid());
+                m_creature->ForcedDespawn();
+            }
+        }
+
         void JustDied(Unit* /*pKiller*/) override
         {
             // Explode and Summon hatchling
             DoCastSpellIfCan(m_creature, SPELL_EXPLODE, CAST_TRIGGERED);
             DoCastSpellIfCan(m_creature, SPELL_SUMMON_HATCHLING, CAST_TRIGGERED, m_creature->GetObjectGuid());
 
-            // Reset Buru's target - this might have been done by spell, but currently this is unk to us
-            if (m_pInstance)
+            if (!m_pInstance)
             {
-                if (Creature* pBuru = m_pInstance->GetSingleCreatureFromStorage(NPC_BURU))
+                return;
+            }
+
+            // The explosion only hits enemies of the egg, so Buru is handled here.
+            // If he is caught in it he takes damage, loses his speed and
+            // chases a new target. CMaNGOS and VMaNGOS also only retarget him
+            // when the explosion hits him.
+            if (Creature* pBuru = m_pInstance->GetSingleCreatureFromStorage(NPC_BURU))
+            {
+                if (pBuru->IsAlive() && m_creature->IsWithinDistInMap(pBuru, fExplodeRadius))
                 {
-                    SendAIEvent(AI_EVENT_CUSTOM_A, m_creature, pBuru);
+                    // Explosion is physical: cast on Buru, his armor takes
+                    // almost half of it. Deal the damage directly instead.
+                    m_creature->SendSpellNonMeleeDamageLog(pBuru, SPELL_EXPLOSION, EXPLODE_DAMAGE_BURU, SPELL_SCHOOL_MASK_NORMAL, 0, 0, false, 0);
+                    m_creature->DealDamage(pBuru, EXPLODE_DAMAGE_BURU, nullptr, SPELL_DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+
+                    if (pBuru->IsAlive())
+                    {
+                        SendAIEvent(AI_EVENT_CUSTOM_A, m_creature, pBuru);
+                    }
                 }
             }
         }
