@@ -104,7 +104,7 @@ struct boss_nefarian : public CreatureScript
             m_uiVeilOfShadowTimer = 15000;
             m_uiCleaveTimer = 7000;
             m_uiTailLashTimer = 10000;
-            m_uiClassCallTimer = 35000;                    // 35-40 seconds
+            m_uiClassCallTimer = urand(25000, 35000);      // Warcraft Wiki: every 25-35 seconds
             m_bPhase3 = false;
             m_bHasEndYell = false;
         }
@@ -239,51 +239,62 @@ struct boss_nefarian : public CreatureScript
             // ClassCall_Timer
             if (m_uiClassCallTimer < uiDiff)
             {
-                // Cast a random class call
-                // On official it is based on what classes are currently on the hostil list
-                // but we can't do that yet so just randomly call one
-
-                switch (urand(0, 8))
+                // Call the class of a random player on the threat list, so only
+                // classes that are actually in the raid get called (as CMaNGOS does).
+                // If no player is found the call is retried on the next update.
+                if (Unit* pTarget = m_creature->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0, nullptr, SELECT_FLAG_PLAYER))
                 {
-                    case 0:
-                        DoScriptText(SAY_MAGE, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_MAGE);
-                        break;
-                    case 1:
-                        DoScriptText(SAY_WARRIOR, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_WARRIOR);
-                        break;
-                    case 2:
-                        DoScriptText(SAY_DRUID, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_DRUID);
-                        break;
-                    case 3:
-                        DoScriptText(SAY_PRIEST, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_PRIEST);
-                        break;
-                    case 4:
-                        DoScriptText(SAY_PALADIN, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_PALADIN);
-                        break;
-                    case 5:
-                        DoScriptText(SAY_SHAMAN, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_SHAMAN);
-                        break;
-                    case 6:
-                        DoScriptText(SAY_WARLOCK, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_WARLOCK);
-                        break;
-                    case 7:
-                        DoScriptText(SAY_HUNTER, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_HUNTER);
-                        break;
-                    case 8:
-                        DoScriptText(SAY_ROGUE, m_creature);
-                        DoCastSpellIfCan(m_creature, SPELL_ROGUE);
-                        break;
-                }
+                    uint32 uiSpellId = 0;
+                    int32 iTextId = 0;
 
-                m_uiClassCallTimer = urand(35000, 40000);
+                    switch (pTarget->getClass())
+                    {
+                        case CLASS_MAGE:
+                            uiSpellId = SPELL_MAGE;
+                            iTextId = SAY_MAGE;
+                            break;
+                        case CLASS_WARRIOR:
+                            uiSpellId = SPELL_WARRIOR;
+                            iTextId = SAY_WARRIOR;
+                            break;
+                        case CLASS_DRUID:
+                            uiSpellId = SPELL_DRUID;
+                            iTextId = SAY_DRUID;
+                            break;
+                        case CLASS_PRIEST:
+                            uiSpellId = SPELL_PRIEST;
+                            iTextId = SAY_PRIEST;
+                            break;
+                        case CLASS_PALADIN:
+                            uiSpellId = SPELL_PALADIN;
+                            iTextId = SAY_PALADIN;
+                            break;
+                        case CLASS_SHAMAN:
+                            uiSpellId = SPELL_SHAMAN;
+                            iTextId = SAY_SHAMAN;
+                            break;
+                        case CLASS_WARLOCK:
+                            uiSpellId = SPELL_WARLOCK;
+                            iTextId = SAY_WARLOCK;
+                            break;
+                        case CLASS_HUNTER:
+                            uiSpellId = SPELL_HUNTER;
+                            iTextId = SAY_HUNTER;
+                            break;
+                        case CLASS_ROGUE:
+                            uiSpellId = SPELL_ROGUE;
+                            iTextId = SAY_ROGUE;
+                            break;
+                        default:
+                            break;
+                    }
+
+                    if (uiSpellId && DoCastSpellIfCan(m_creature, uiSpellId) == CAST_OK)
+                    {
+                        DoScriptText(iTextId, m_creature);
+                        m_uiClassCallTimer = urand(25000, 35000);
+                    }
+                }
             }
             else
             {

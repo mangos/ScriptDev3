@@ -67,7 +67,7 @@ enum
 
     SPELL_CHROMATIC_MUT_1       = 23174,                    // Spell cast on player if they get all 5 debuffs
 
-    SPELL_FRENZY                = 28371,                    // The frenzy spell may be wrong
+    SPELL_FRENZY                = 23128,                    // 28371 is Gluth's Frenzy
     SPELL_ENRAGE                = 28747
 };
 
