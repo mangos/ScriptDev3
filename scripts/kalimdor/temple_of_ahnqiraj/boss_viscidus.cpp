@@ -28,7 +28,7 @@
  * ScriptData
  * SD%Complete: 90
  * SDComment: Server side spells implementation need to be checked.
- * SDComment:   Only basic spells - freeze and explode events require more research
+ * SDComment:   Freeze and explode are handled by the script (hit counts); glob speed and frost wands NYI
  * SDCategory:  Temple of Ahn'Qiraj
  * EndScriptData
  */
@@ -38,7 +38,7 @@
 
 enum
 {
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
     // Emotes
     EMOTE_SLOW                  = -1531041,
     EMOTE_FREEZE                = -1531042,
@@ -62,7 +62,7 @@ enum
     SPELL_REJOIN_VISCIDUS       = 25896,
     SPELL_VISCIDUS_EXPLODE      = 25938,
     SPELL_VISCIDUS_SUICIDE      = 26003,                    // cast when boss explodes and is below 5% Hp - should trigger 26002
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
     SPELL_DESPAWN_GLOBS         = 26608,
 #endif
 
@@ -77,10 +77,10 @@ enum
     // SPELL_VISCIDUS_TELEPORT   = 25904,                   // removed from DBC
     // SPELL_SUMMONT_TRIGGER     = 26564,                   // summons 15992 - removed from DBC
 
-#if defined (CLASSIC) || defined (TBC)
+#if defined (TBC)
     NPC_GLOB_OF_VISCIDUS        = 15667
 #endif
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
     NPC_GLOB_OF_VISCIDUS        = 15667,
     NPC_VISCIDUS_TRIGGER      = 15922,                      // handles aura 26575
 
@@ -101,7 +101,7 @@ enum
 #endif
 };
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
 static const uint32 auiGlobSummonSpells[MAX_VISCIDUS_GLOBS] = { 25865, 25866, 25867, 25868, 25869, 25870, 25871, 25872, 25873, 25874, 25875, 25876, 25877, 25878, 25879, 25880, 25881, 25882, 25883, 25884 };
 #endif
 
@@ -119,7 +119,7 @@ struct boss_viscidus : public CreatureScript
 
         ScriptedInstance* m_pInstance;
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
         uint8 m_uiPhase;
 
         uint32 m_uiHitCount;
@@ -129,13 +129,14 @@ struct boss_viscidus : public CreatureScript
         uint32 m_uiPoisonShockTimer;
         uint32 m_uiPoisonBoltVolleyTimer;
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
         GuidList m_lGlobesGuidList;
+        GuidList m_lToxinTriggerGuidList;
 #endif
 
         void Reset() override
         {
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
             m_uiPhase                 = PHASE_NORMAL;
             m_uiHitCount              = 0;
 
@@ -145,7 +146,7 @@ struct boss_viscidus : public CreatureScript
             m_uiPoisonShockTimer = urand(7000, 12000);
             m_uiPoisonBoltVolleyTimer = urand(10000, 15000);
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
             SetCombatMovement(true);
             m_creature->SetVisibility(VISIBILITY_ON);
             m_creature->SetStandState(UNIT_STAND_STATE_STAND);
@@ -158,7 +159,12 @@ struct boss_viscidus : public CreatureScript
 
         void Aggro(Unit* /*pWho*/) override
         {
+            // In Classic the toxin clouds only come from the triggers summoned
+            // on players (see UpdateAI), as in CMaNGOS and VMaNGOS. Cast on
+            // Viscidus himself it keeps a cloud around him all fight.
+#if !defined (CLASSIC)
             DoCastSpellIfCan(m_creature, SPELL_TOXIN);
+#endif
 
             if (m_pInstance)
             {
@@ -172,10 +178,14 @@ struct boss_viscidus : public CreatureScript
             {
                 m_pInstance->SetData(TYPE_VISCIDUS, FAIL);
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
                 DoCastSpellIfCan(m_creature, SPELL_DESPAWN_GLOBS, CAST_TRIGGERED);
 #endif
             }
+
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
+            DespawnSummons();
+#endif
         }
 
         void JustDied(Unit* /*pKiller*/) override
@@ -184,9 +194,41 @@ struct boss_viscidus : public CreatureScript
             {
                 m_pInstance->SetData(TYPE_VISCIDUS, DONE);
             }
+
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
+            DespawnSummons();
+#endif
         }
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
+        // Despawns the globs and the toxin cloud triggers. The Despawn Globs
+        // spell is a script effect that not every core handles, and the
+        // triggers would keep their clouds after the fight.
+        void DespawnSummons()
+        {
+            // Despawning a glob ends its walk, and the core then calls
+            // SummonedMovementInform, which changes the list: walk a copy
+            GuidList lGlobs;
+            lGlobs.swap(m_lGlobesGuidList);
+            for (GuidList::const_iterator itr = lGlobs.begin(); itr != lGlobs.end(); ++itr)
+            {
+                if (Creature* pGlob = m_creature->GetMap()->GetCreature(*itr))
+                {
+                    pGlob->ForcedDespawn();
+                }
+            }
+
+            GuidList lTriggers;
+            lTriggers.swap(m_lToxinTriggerGuidList);
+            for (GuidList::const_iterator itr = lTriggers.begin(); itr != lTriggers.end(); ++itr)
+            {
+                if (Creature* pTrigger = m_creature->GetMap()->GetCreature(*itr))
+                {
+                    pTrigger->ForcedDespawn();
+                }
+            }
+        }
+
         void JustSummoned(Creature* pSummoned) override
         {
             if (pSummoned->GetEntry() == NPC_GLOB_OF_VISCIDUS)
@@ -200,7 +242,10 @@ struct boss_viscidus : public CreatureScript
             }
             else if (pSummoned->GetEntry() == NPC_VISCIDUS_TRIGGER)
             {
-                pSummoned->CastSpell(pSummoned, SPELL_TOXIN, true);
+                // Viscidus is the original caster, so the cloud belongs to him
+                // and hits players whatever the faction of the trigger is
+                pSummoned->CastSpell(pSummoned, SPELL_TOXIN, true, nullptr, nullptr, m_creature->GetObjectGuid());
+                m_lToxinTriggerGuidList.push_back(pSummoned->GetObjectGuid());
             }
         }
 
@@ -243,7 +288,15 @@ struct boss_viscidus : public CreatureScript
                 return;
             }
 
+            // A glob's death or despawn ends its walk too and lands here. Only a
+            // glob still on the list has reached him.
+            const size_t uiGlobs = m_lGlobesGuidList.size();
             m_lGlobesGuidList.remove(pSummoned->GetObjectGuid());
+            if (m_lGlobesGuidList.size() == uiGlobs)
+            {
+                return;
+            }
+
             pSummoned->CastSpell(m_creature, SPELL_REJOIN_VISCIDUS, true);
             pSummoned->ForcedDespawn(1000);
 
@@ -260,8 +313,11 @@ struct boss_viscidus : public CreatureScript
 
         void DamageTaken(Unit* pDealer, uint32& uiDamage) override
         {
+#if !defined (CLASSIC)
             // apply missing aura: 50% damage reduction;
+            // Classic has the aura (Membrane of Viscidus, cast in Reset)
             uiDamage = uiDamage * 0.5f;
+#endif
 
             if (m_uiPhase != PHASE_FROZEN)
             {
@@ -321,6 +377,8 @@ struct boss_viscidus : public CreatureScript
             // only count frost damage
 #if defined(MISTS)
             if (pSpell->GetSchoolMask() == SPELL_SCHOOL_MASK_FROST)
+#elif defined (CLASSIC)
+            if (pSpell->School == SPELL_SCHOOL_FROST)       // 1.12 stores the school, not a mask
 #else
             if (pSpell->SchoolMask == SPELL_SCHOOL_MASK_FROST)
 #endif
@@ -336,13 +394,15 @@ struct boss_viscidus : public CreatureScript
                     m_creature->RemoveAurasDueToSpell(SPELL_VISCIDUS_SLOWED_MORE);
                     DoCastSpellIfCan(m_creature, SPELL_VISCIDUS_FREEZE, CAST_TRIGGERED);
                 }
-                else if (m_uiHitCount >= HITCOUNT_SLOW_MORE)
+                // The slow auras last until removed, so each step is taken once
+                // and its emote shows once
+                else if (m_uiHitCount == HITCOUNT_SLOW_MORE)
                 {
                     DoScriptText(EMOTE_FREEZE, m_creature);
                     m_creature->RemoveAurasDueToSpell(SPELL_VISCIDUS_SLOWED);
                     DoCastSpellIfCan(m_creature, SPELL_VISCIDUS_SLOWED_MORE, CAST_TRIGGERED);
                 }
-                else if (m_uiHitCount >= HITCOUNT_SLOW)
+                else if (m_uiHitCount == HITCOUNT_SLOW)
                 {
                     DoScriptText(EMOTE_SLOW, m_creature);
                     DoCastSpellIfCan(m_creature, SPELL_VISCIDUS_SLOWED, CAST_TRIGGERED);
@@ -373,7 +433,7 @@ struct boss_viscidus : public CreatureScript
                 return;
             }
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
             if (m_uiExplodeDelayTimer)
             {
                 if (m_uiExplodeDelayTimer <= uiDiff)
@@ -426,7 +486,7 @@ struct boss_viscidus : public CreatureScript
                 m_uiPoisonBoltVolleyTimer -= uiDiff;
             }
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
             if (m_uiToxinTimer < uiDiff)
             {
                 if (Unit* pTarget = m_creature->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0))
@@ -450,7 +510,7 @@ struct boss_viscidus : public CreatureScript
     }
 };
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
 struct aura_viscidus_freeze : public AuraScript
 {
     aura_viscidus_freeze() : AuraScript("aura_viscidus_freeze") {}
@@ -499,7 +559,7 @@ void AddSC_boss_viscidus()
     s = new boss_viscidus();
     s->RegisterSelf();
 
-#if defined (WOTLK) || defined (CATA) || defined(MISTS)
+#if defined (CLASSIC) || defined (WOTLK) || defined (CATA) || defined(MISTS)
     s = new npc_glob_of_viscidus();
     s->RegisterSelf();
 

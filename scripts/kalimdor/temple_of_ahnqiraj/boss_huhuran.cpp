@@ -28,7 +28,7 @@
  * ScriptData
  * SDName:      Boss_Huhuran
  * SD%Complete: 90
- * SDComment:   Timed enrage NYI; Timers
+ * SDComment:   Timers
  * SDCategory:  Temple of Ahn'Qiraj
  * EndScriptData
  */
@@ -65,6 +65,7 @@ struct boss_huhuran : public CreatureScript
         uint32 m_uiWyvernTimer;
         uint32 m_uiSpitTimer;
         uint32 m_uiNoxiousPoisonTimer;
+        uint32 m_uiBerserkTimer;
 
         bool m_bIsBerserk;
 
@@ -74,6 +75,7 @@ struct boss_huhuran : public CreatureScript
             m_uiWyvernTimer = urand(18000, 28000);
             m_uiSpitTimer = 8000;
             m_uiNoxiousPoisonTimer = urand(10000, 20000);
+            m_uiBerserkTimer = 5 * MINUTE * IN_MILLISECONDS;
             m_bIsBerserk = false;
         }
 
@@ -168,13 +170,25 @@ struct boss_huhuran : public CreatureScript
                 m_uiNoxiousPoisonTimer -= uiDiff;
             }
 
-            // Berserk
-            if (!m_bIsBerserk && m_creature->GetHealthPercent() < 30.0f)
+            // Berserk at 30% health or after 5 minutes, as in CMaNGOS and VMaNGOS
+            if (!m_bIsBerserk)
             {
-                if (DoCastSpellIfCan(m_creature, SPELL_BERSERK) == CAST_OK)
+                if (m_uiBerserkTimer > uiDiff)
                 {
-                    DoScriptText(EMOTE_GENERIC_BERSERK, m_creature);
-                    m_bIsBerserk = true;
+                    m_uiBerserkTimer -= uiDiff;
+                }
+                else
+                {
+                    m_uiBerserkTimer = 0;
+                }
+
+                if (!m_uiBerserkTimer || m_creature->GetHealthPercent() < 30.0f)
+                {
+                    if (DoCastSpellIfCan(m_creature, SPELL_BERSERK) == CAST_OK)
+                    {
+                        DoScriptText(EMOTE_GENERIC_BERSERK, m_creature);
+                        m_bIsBerserk = true;
+                    }
                 }
             }
 
