@@ -28,7 +28,7 @@
  * ScriptData
  * SDName:      Boss_Thaddius
  * SD%Complete: 85
- * SDComment:   Magnetic Pull, Tesla-Chains, Polaritiy-Shift missing (core!)
+ * SDComment:   Tesla-Chains, Polaritiy-Shift missing (core!); Magnetic Pull is Classic only
  * SDCategory:  Naxxramas
  * EndScriptData
  */
@@ -85,6 +85,7 @@ enum
 
     // Stalagg & Feugen Spells
     SPELL_WARSTOMP                  = 28125,
+    SPELL_MAGNETIC_PULL             = 28337,                // Pulls the target to the caster
     SPELL_MAGNETIC_PULL_A           = 28338,
     SPELL_STATIC_FIELD              = 28135,
     SPELL_POWERSURGE                = 28134,
@@ -126,7 +127,11 @@ struct boss_thaddius : public CreatureScript
             m_uiPolarityShiftTimer = 15 * IN_MILLISECONDS;
             m_uiChainLightningTimer = 8 * IN_MILLISECONDS;
             m_uiBallLightningTimer = 1 * IN_MILLISECONDS;
+#if defined (CLASSIC)
+            m_uiBerserkTimer = 5 * MINUTE * IN_MILLISECONDS;    // 5 minutes in 1.12, 6 in WotLK
+#else
             m_uiBerserkTimer = 6 * MINUTE * IN_MILLISECONDS;
+#endif
 
             m_creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
         }
@@ -813,7 +818,7 @@ struct boss_feugen : public CreatureScript
         {
         }
         uint32 m_uiStaticFieldTimer;
-        uint32 m_uiMagneticPullTimer;                           // TODO, missing
+        uint32 m_uiMagneticPullTimer;                           // Only used in Classic
 
         void Reset() override
         {
@@ -854,7 +859,65 @@ struct boss_feugen : public CreatureScript
             {
                 m_uiStaticFieldTimer -= uiDiff;
             }
+
+#if defined (CLASSIC)
+            if (m_uiMagneticPullTimer < uiDiff)
+            {
+                if (DoMagneticPull())
+                {
+                    m_uiMagneticPullTimer = 20 * IN_MILLISECONDS;
+                }
+            }
+            else
+            {
+                m_uiMagneticPullTimer -= uiDiff;
+            }
+#endif
         }
+
+#if defined (CLASSIC)
+        // Magnetic Pull: Feugen and Stalagg pull each other's tank to
+        // themselves, so the tanks swap platforms. Each add also loses the
+        // threat of the tank that was pulled away from it, so it doesn't
+        // chase that tank across the room: the tanks have to taunt their new
+        // add (Warcraft Wiki: "wipes that target's threat from the wight when
+        // cast"). The WotLK version swaps the threat, so this is Classic only.
+        bool DoMagneticPull()
+        {
+            if (!m_pInstance)
+            {
+                return false;
+            }
+
+            Creature* pStalagg = GetOtherAdd();
+            if (!pStalagg)
+            {
+                return false;
+            }
+
+            boss_thaddiusAddsAI* pStalaggAI = dynamic_cast<boss_thaddiusAddsAI*>(pStalagg->AI());
+            if (!pStalaggAI || pStalaggAI->IsCountingDead())
+            {
+                return false;
+            }
+
+            // The pull effect only moves players
+            Unit* pMyTank = m_creature->getVictim();
+            Unit* pOtherTank = pStalagg->getVictim();
+            if (!pMyTank || !pOtherTank || pMyTank == pOtherTank ||
+                pMyTank->GetTypeId() != TYPEID_PLAYER || pOtherTank->GetTypeId() != TYPEID_PLAYER)
+            {
+                return false;
+            }
+
+            m_creature->CastSpell(pOtherTank, SPELL_MAGNETIC_PULL, true);
+            pStalagg->CastSpell(pMyTank, SPELL_MAGNETIC_PULL, true);
+
+            m_creature->GetThreatManager().modifyThreatPercent(pMyTank, -100);
+            pStalagg->GetThreatManager().modifyThreatPercent(pOtherTank, -100);
+            return true;
+        }
+#endif
     };
 
     CreatureAI* GetAI(Creature* pCreature) override

@@ -74,8 +74,13 @@ struct boss_patchwerk : public CreatureScript
         void Reset() override
         {
             m_uiHatefulStrikeTimer = 1000;                      // 1 second
+#if defined (CLASSIC)
+            m_uiBerserkTimer = MINUTE * 7 * IN_MILLISECONDS;    // 7 minutes in 1.12
+            m_uiSlimeboltTimer = 30000;                         // Slime Bolt from 7:30
+#else
             m_uiBerserkTimer = MINUTE * 6 * IN_MILLISECONDS;    // 6 minutes
             m_uiSlimeboltTimer = 10000;
+#endif
             m_bEnraged = false;
             m_bBerserk = false;
         }
@@ -191,7 +196,7 @@ struct boss_patchwerk : public CreatureScript
                 }
             }
 
-            // Berserk after 6 minutes
+            // Berserk after 6 minutes (7 in Classic)
             if (!m_bBerserk)
             {
                 if (m_uiBerserkTimer < uiDiff)

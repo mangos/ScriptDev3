@@ -47,6 +47,7 @@ enum
     SPELL_INEVITABLE_DOOM   = 29204,
     SPELL_SUMMON_SPORE      = 29234,
     SPELL_REMOVE_CURSE      = 30281,
+    SPELL_FUNGAL_BLOOM      = 29232,            // cast by a spore when it dies
     // SPELL_BERSERK         = 26662,
 
     NPC_SPORE               = 16286
@@ -120,6 +121,19 @@ struct boss_loatheb : public CreatureScript
                 pSummoned->AddThreat(pTarget);
             }
         }
+
+#if defined (CLASSIC)
+        // A dying spore gives Fungal Bloom to up to 5 players within 10 yards.
+        // The Spore has no script or EventAI in the Classic database, so it is
+        // cast from here.
+        void SummonedCreatureJustDied(Creature* pSummoned) override
+        {
+            if (pSummoned->GetEntry() == NPC_SPORE)
+            {
+                pSummoned->CastSpell(pSummoned, SPELL_FUNGAL_BLOOM, true);
+            }
+        }
+#endif
 
         void UpdateAI(const uint32 uiDiff) override
         {
