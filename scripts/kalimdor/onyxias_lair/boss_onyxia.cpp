@@ -390,7 +390,8 @@ struct boss_onyxia : public CreatureScript
                     {
                         if (DoCastSpellIfCan(m_creature, SPELL_BELLOWINGROAR) == CAST_OK)
                         {
-                            m_uiBellowingRoarTimer = 30000;
+                            // Warcraft Wiki: between 10 and 30 seconds apart (VMaNGOS 15-30s, CMaNGOS 15-45s)
+                            m_uiBellowingRoarTimer = urand(10000, 30000);
                         }
                     }
                     else
@@ -648,6 +649,7 @@ struct boss_onyxia : public CreatureScript
                                 m_creature->SetTargetGuid(m_creature->getVictim()->GetObjectGuid());
                                 SetCombatMovement(true, true);
                                 DoCastSpellIfCan(m_creature, SPELL_BELLOWINGROAR);
+                                m_uiBellowingRoarTimer = urand(10000, 30000);
                                 break;
                         }
                         m_uiPhaseTimer = 0;
