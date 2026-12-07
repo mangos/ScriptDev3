@@ -28,7 +28,7 @@
  * ScriptData
  * SDName:      Boss_Ragnaros
  * SD%Complete: 70
- * SDComment:   Melee/Range Combat behavior is not correct(any enemy in melee range, not only getVictim), Some abilities are missing
+ * SDComment:   Lava Burst is missing (needs game object spell casting)
  * SDCategory:  Molten Core
  * EndScriptData
  */
@@ -43,6 +43,9 @@
  *
  * Missing features (based on wowwiki)
  * Lava Burst - this spell is handled by Go 178088 which is summoned by spells 21886, 21900 - 21907
+ *              (picked at random by the dummy spell 21908). The trap casts 21158 at its own
+ *              position, which needs game object spell casting in the core: casting it from
+ *              Ragnaros would hit the players around him instead of around the eruption.
  */
 
 enum
@@ -349,20 +352,33 @@ struct boss_ragnaros : public CreatureScript
                 m_uiSubmergeTimer -= uiDiff;
             }
 
-            // TODO this actually should select _any_ enemy in melee range, not only the tank
-            // Range check for melee target, if nobody is found in range, then cast magma blast on random
-            // If we are within range melee the target
-            if (m_creature->IsNonMeleeSpellCasted(false) || !m_creature->getVictim())
+            // Ragnaros melees his victim if it is in reach, otherwise the player
+            // with the highest threat that is in melee reach (Warcraft Wiki: he
+            // "will always attack players who are in melee range first").
+            // Magma Blast is only used when nobody at all is in melee reach.
+            // VMaNGOS does the same, and also gives that player the threat.
+            if (!m_creature->getVictim())
             {
                 return;
             }
 
-            if (InMeleeReach(*m_creature, *m_creature->getVictim()))
+            // While he casts he neither melees nor starts a Magma Blast, but the
+            // Magma Blast timer keeps running: its 1 s cast must not add to the
+            // 2.5 s between two blasts
+            const bool bCasting = m_creature->IsNonMeleeSpellCasted(false);
+
+            Unit* pMeleeTarget = m_creature->getVictim();
+            if (!InMeleeReach(*m_creature, *pMeleeTarget))
+            {
+                pMeleeTarget = m_creature->SelectAttackingTarget(ATTACKING_TARGET_TOPAGGRO, 0, nullptr, SELECT_FLAG_PLAYER | SELECT_FLAG_IN_MELEE_RANGE);
+            }
+
+            if (pMeleeTarget)
             {
                 // Make sure our attack is ready
-                if (m_creature->isAttackReady())
+                if (!bCasting && m_creature->isAttackReady())
                 {
-                    m_creature->AttackerStateUpdate(m_creature->getVictim());
+                    m_creature->AttackerStateUpdate(pMeleeTarget);
                     m_creature->resetAttackTimer();
                     m_bHasYelledMagmaBurst = false;
                 }
@@ -372,16 +388,21 @@ struct boss_ragnaros : public CreatureScript
                 // Magma Burst Timer
                 if (m_uiMagmaBlastTimer < uiDiff)
                 {
-                    if (Unit* pTarget = m_creature->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0))
+                    // During a cast the timer stays run out, so the blast
+                    // comes as soon as the cast ends
+                    if (!bCasting)
                     {
-                        if (DoCastSpellIfCan(pTarget, SPELL_MAGMA_BLAST) == CAST_OK)
+                        if (Unit* pTarget = m_creature->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0))
                         {
-                            if (!m_bHasYelledMagmaBurst)
+                            if (DoCastSpellIfCan(pTarget, SPELL_MAGMA_BLAST) == CAST_OK)
                             {
-                                DoScriptText(SAY_MAGMABURST, m_creature);
-                                m_bHasYelledMagmaBurst = true;
+                                if (!m_bHasYelledMagmaBurst)
+                                {
+                                    DoScriptText(SAY_MAGMABURST, m_creature);
+                                    m_bHasYelledMagmaBurst = true;
+                                }
+                                m_uiMagmaBlastTimer = 2500;     // CMaNGOS and VMaNGOS both use 2.5s
                             }
-                            m_uiMagmaBlastTimer = 1000;         // Spamm this!
                         }
                     }
                 }

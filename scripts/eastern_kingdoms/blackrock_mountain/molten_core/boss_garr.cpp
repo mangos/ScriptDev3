@@ -73,7 +73,8 @@ struct boss_garr : public CreatureScript
         {
             m_uiAntiMagicPulseTimer = 25 * IN_MILLISECONDS;
             m_uiMagmaShacklesTimer = 15 * IN_MILLISECONDS;
-            m_uiExplodeAddTimer = 60 * IN_MILLISECONDS;
+            // Massive Eruption starts after 6 minutes, as in CMaNGOS and VMaNGOS
+            m_uiExplodeAddTimer = 6 * MINUTE * IN_MILLISECONDS;
             m_bHasFreed = false;
         }
 
@@ -118,7 +119,8 @@ struct boss_garr : public CreatureScript
                 {
                     spawn->SetOwnerGuid(ObjectGuid());  // trying to prevent despawn of the summon at Garr death
                 }
-                m_uiExplodeAddTimer = 25 * IN_MILLISECONDS;
+                // Give the new add some time, but never bring Massive Eruption forward
+                m_uiExplodeAddTimer = std::max(m_uiExplodeAddTimer, uint32(25 * IN_MILLISECONDS));
             }
         }
 
@@ -155,18 +157,19 @@ struct boss_garr : public CreatureScript
                 m_uiMagmaShacklesTimer -= uiDiff;
             }
 
-            // Explode an add
+            // Massive Eruption: after 6 minutes one add explodes every 20 seconds
             if (m_uiExplodeAddTimer < uiDiff)
             {
-                if (urand(0, 1)) // 50% chance to explode, is it too much?
+                // Set the next eruption first: if this add is the last one, its
+                // death makes Garr summon a new one at once, and ReceiveAIEvent
+                // then gives the new add at least 25 s
+                m_uiExplodeAddTimer = 20 * IN_MILLISECONDS;
+
+                ObjectGuid guid = m_pInstance->GetGuid(NPC_FIRESWORN);
+                if (Creature* firesworn = m_pInstance->instance->GetCreature(guid))
                 {
-                    ObjectGuid guid = m_pInstance->GetGuid(NPC_FIRESWORN);
-                    if (Creature* firesworn = m_pInstance->instance->GetCreature(guid))
-                    {
-                        SendAIEvent(AI_EVENT_CUSTOM_A, firesworn, firesworn, SPELL_MASSIVE_ERUPTION);   // this is an instant explosion with no SPELL_ERUPTION_TRIGGER
-                    }
+                    SendAIEvent(AI_EVENT_CUSTOM_A, firesworn, firesworn, SPELL_MASSIVE_ERUPTION);   // this is an instant explosion with no SPELL_ERUPTION_TRIGGER
                 }
-                m_uiExplodeAddTimer = 15 * IN_MILLISECONDS;
             }
             else
             {

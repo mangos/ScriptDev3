@@ -27,8 +27,8 @@
 /**
  * ScriptData
  * SDName:      Boss_Shazzrah
- * SD%Complete: 75
- * SDComment:   Teleport NYI (need core support, remove hack here when implemented)
+ * SD%Complete: 80
+ * SDComment:   Blink (Gate of Shazzrah) is handled by the core spell effect
  * SDCategory:  Molten Core
  * EndScriptData
  */
@@ -160,13 +160,10 @@ struct boss_shazzrah : public CreatureScript
             if (m_uiBlinkTimer < uiDiff)
             {
                 // Teleporting him to a random gamer and casting Arcane Explosion after that.
+                // The core handles the dummy effect of Gate of Shazzrah: it picks
+                // a random enemy and casts 23139, which teleports Shazzrah to it.
                 if (DoCastSpellIfCan(m_creature, SPELL_GATE_OF_SHAZZRAH) == CAST_OK)
                 {
-                    // manual, until added effect of dummy properly -- TODO REMOVE HACK
-                    if (Unit* pTarget = m_creature->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0))
-                    {
-                        m_creature->NearTeleportTo(pTarget->Where().X(), pTarget->Where().Y(), pTarget->Where().Z(), m_creature->Where().Facing());
-                    }
                     DoResetThreat();
 
                     DoCastSpellIfCan(m_creature, SPELL_ARCANE_EXPLOSION, CAST_TRIGGERED);
