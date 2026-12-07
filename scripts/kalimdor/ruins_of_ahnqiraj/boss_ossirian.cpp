@@ -56,7 +56,9 @@ enum
     SPELL_SAND_STORM        = 25160,                        // tornado spell
     SPELL_SUMMON            = 20477,                        // TODO NYI
 
-    MAX_CRYSTAL_POSITIONS   = 1,                            // TODO
+    MAX_CRYSTAL_POSITIONS   = 11,
+    MAX_SUMMONED_CRYSTALS   = 2,                            // Summoned crystals up at the same time (VMaNGOS keeps 2 active)
+    USED_TRIGGER_DESPAWN    = 6000,                         // A used trigger stays for its 5 s weakness cast
 
     SPELL_WEAKNESS_FIRE     = 25177,
     SPELL_WEAKNESS_FROST    = 25178,
@@ -74,6 +76,25 @@ static const float aSandVortexSpawnPos[2][4] =
 };
 
 static const float aCrystalSpawnPos[3] = { -9355.75f, 1905.43f, 85.55f};
+
+// Crystal positions, taken from VMaNGOS. The first one is the crystal in the
+// centre of the room, which is spawned from the database. The others are
+// summoned during the fight.
+static const float aCrystalPositions[MAX_CRYSTAL_POSITIONS][3] =
+{
+    { -9407.164f, 1959.241f, 85.559f},
+    { -9357.932f, 1930.597f, 85.556f},
+    { -9383.113f, 2011.043f, 85.556f},
+    { -9243.36f,  1979.04f,  85.556f},
+    { -9281.68f,  1886.66f,  85.556f},
+    { -9241.8f,   1806.39f,  85.556f},
+    { -9366.78f,  1781.76f,  85.556f},
+    { -9297.669f, 1747.256f, 85.557f},
+    { -9430.37f,  1786.86f,  85.557f},
+    { -9187.088f, 1940.501f, 85.556f},
+    { -9406.73f,  1863.13f,  85.556f},
+};
+
 static const uint32 aWeaknessSpell[] = {SPELL_WEAKNESS_FIRE, SPELL_WEAKNESS_FROST, SPELL_WEAKNESS_NATURE, SPELL_WEAKNESS_ARCANE, SPELL_WEAKNESS_SHADOW};
 
 struct boss_ossirian : public CreatureScript
@@ -95,24 +116,32 @@ struct boss_ossirian : public CreatureScript
         uint32 m_uiCycloneTimer;
         uint32 m_uiStompTimer;
         uint32 m_uiSilenceTimer;
-        uint8 m_uiCrystalPosition;
+        uint8 m_uiLastCrystalPosition;
+        uint8 m_uiPrevCrystalPosition;
+
+        // Summoned crystal triggers, by position
+        ObjectGuid m_aCrystalTriggerGuids[MAX_CRYSTAL_POSITIONS];
 
         bool m_bSaidIntro;
 
         void Reset() override
         {
-            m_uiCrystalPosition = 0;
+            m_uiLastCrystalPosition = 0;
+            m_uiPrevCrystalPosition = 0;
             m_uiCycloneTimer = 20000;
             m_uiStompTimer = 30000;
             m_uiSilenceTimer = 30000;
             m_uiSupremeTimer = 45000;
+
+            DespawnCrystals();
         }
 
         void Aggro(Unit* /*pWho*/) override
         {
             DoCastSpellIfCan(m_creature, SPELL_SUPREME, CAST_TRIGGERED);
             DoScriptText(SAY_AGGRO, m_creature);
-            DoSpawnNextCrystal();
+            DoRespawnCentralCrystal();
+            DoSpawnCrystals();
 
             for (uint8 i = 0; i < countof(aSandVortexSpawnPos); ++i)
             {
@@ -123,6 +152,7 @@ struct boss_ossirian : public CreatureScript
         void JustDied(Unit* /*pKiller*/) override
         {
             DoScriptText(SAY_DEATH, m_creature);
+            DespawnCrystals();
         }
 
         void KilledUnit(Unit* /*pVictim*/) override
@@ -130,47 +160,143 @@ struct boss_ossirian : public CreatureScript
             DoScriptText(SAY_SLAY, m_creature);
         }
 
-        void DoSpawnNextCrystal()
+        // The crystal in the centre of the room is spawned from the database
+        void DoRespawnCentralCrystal()
         {
             if (!m_pInstance)
             {
                 return;
             }
 
-            Creature* pOssirianTrigger = nullptr;
-            if (m_uiCrystalPosition == 0)
-            {
-                // Respawn static spawned crystal trigger
-                pOssirianTrigger = m_pInstance->GetSingleCreatureFromStorage(NPC_OSSIRIAN_TRIGGER);
-                if (pOssirianTrigger && !pOssirianTrigger->IsAlive())
-                {
-                    pOssirianTrigger->Respawn();
-                }
-            }
-            else
-            {
-                // Summon a new crystal trigger at some position depending on m_uiCrystalPosition
-                // Note: the summon points seem to be very random; requires additional research
-                float fX, fY, fZ;
-                const Geometry::Vector3 randSpot1 = RandomGroundPointNear(*m_creature, Geometry::Vector3(aCrystalSpawnPos[0], aCrystalSpawnPos[1], aCrystalSpawnPos[2]), 100.0f);
-                fX = randSpot1.x;
-                fY = randSpot1.y;
-                fZ = randSpot1.z;
-                m_creature->SummonCreature(NPC_OSSIRIAN_TRIGGER, fX, fY, fZ, 0, TEMPSPAWN_CORPSE_DESPAWN, 0);
-            }
+            Creature* pOssirianTrigger = m_pInstance->GetSingleCreatureFromStorage(NPC_OSSIRIAN_TRIGGER);
             if (!pOssirianTrigger)
             {
                 return;
             }
 
-            // Respawn GO near crystal trigger
-            if (GameObject* pCrystal = GetClosestGameObjectWithEntry(pOssirianTrigger, GO_OSSIRIAN_CRYSTAL, 10.0f))
+            if (!pOssirianTrigger->IsAlive())
             {
-                m_pInstance->DoRespawnGameObject(pCrystal->GetObjectGuid(), 5 * MINUTE);
+                pOssirianTrigger->Respawn();
             }
 
-            // Increase position
-            ++m_uiCrystalPosition %= MAX_CRYSTAL_POSITIONS;
+            // Bring the crystal back now if it was used. The database spawns
+            // it by default, so DoRespawnGameObject() would only set a timer.
+            // A copy that is not spawned by default is left alone.
+            std::list<GameObject*> lCrystals;
+            GetGameObjectListWithEntryInGrid(lCrystals, pOssirianTrigger, GO_OSSIRIAN_CRYSTAL, 10.0f);
+            for (std::list<GameObject*>::const_iterator itr = lCrystals.begin(); itr != lCrystals.end(); ++itr)
+            {
+                if ((*itr)->isSpawnedByDefault() && !(*itr)->isSpawned())
+                {
+                    (*itr)->Respawn();
+                }
+            }
+        }
+
+        // Picks the position of the next crystal, simplified from VMaNGOS: 40
+        // to 80 yards from the last used crystal, widening the range until a
+        // free position is found. The last two used positions are skipped.
+        // Returns 0 if no position is free.
+        uint8 SelectCrystalPosition() const
+        {
+            const float* pLastPos = aCrystalPositions[m_uiLastCrystalPosition];
+            float fMinDist = 40.0f;
+            float fMaxDist = 80.0f;
+
+            for (uint8 uiTry = 0; uiTry < 20; ++uiTry)
+            {
+                std::vector<uint8> vCandidates;
+
+                // Position 0 is the crystal spawned from the database
+                for (uint8 i = 1; i < MAX_CRYSTAL_POSITIONS; ++i)
+                {
+                    if (i == m_uiLastCrystalPosition || i == m_uiPrevCrystalPosition || !m_aCrystalTriggerGuids[i].IsEmpty())
+                    {
+                        continue;
+                    }
+
+                    float fDx = aCrystalPositions[i][0] - pLastPos[0];
+                    float fDy = aCrystalPositions[i][1] - pLastPos[1];
+                    float fDist = std::sqrt(fDx * fDx + fDy * fDy);
+
+                    if (fDist >= fMinDist && fDist <= fMaxDist)
+                    {
+                        vCandidates.push_back(i);
+                    }
+                }
+
+                if (!vCandidates.empty())
+                {
+                    return vCandidates[urand(0, uint32(vCandidates.size() - 1))];
+                }
+
+                fMinDist *= 0.9f;
+                fMaxDist *= 1.1f;
+            }
+
+            return 0;
+        }
+
+        // Summons crystals until MAX_SUMMONED_CRYSTALS of them are up. Each
+        // trigger summons its crystal in JustSummoned.
+        void DoSpawnCrystals()
+        {
+            uint8 uiActive = 0;
+            for (uint8 i = 1; i < MAX_CRYSTAL_POSITIONS; ++i)
+            {
+                if (!m_aCrystalTriggerGuids[i].IsEmpty())
+                {
+                    ++uiActive;
+                }
+            }
+
+            while (uiActive < MAX_SUMMONED_CRYSTALS)
+            {
+                uint8 uiPos = SelectCrystalPosition();
+                if (!uiPos)
+                {
+                    return;
+                }
+
+                // Dead despawn: a manual despawn summon comes back to life
+                // 25 s after it is despawned
+                Creature* pTrigger = m_creature->SummonCreature(NPC_OSSIRIAN_TRIGGER, aCrystalPositions[uiPos][0], aCrystalPositions[uiPos][1], aCrystalPositions[uiPos][2], 0, TEMPSPAWN_DEAD_DESPAWN, 0);
+                if (!pTrigger)
+                {
+                    return;
+                }
+
+                m_aCrystalTriggerGuids[uiPos] = pTrigger->GetObjectGuid();
+                ++uiActive;
+            }
+        }
+
+        // Removes a crystal trigger. The crystal of a summoned trigger has no
+        // owner, so it is deleted here; the central one is left to the database.
+        void DespawnCrystal(Creature* pTrigger)
+        {
+            if (pTrigger->IsTemporarySummon())
+            {
+                if (GameObject* pCrystal = GetClosestGameObjectWithEntry(pTrigger, GO_OSSIRIAN_CRYSTAL, 5.0f))
+                {
+                    pCrystal->Delete();
+                }
+            }
+
+            pTrigger->ForcedDespawn();
+        }
+
+        void DespawnCrystals()
+        {
+            for (uint8 i = 0; i < MAX_CRYSTAL_POSITIONS; ++i)
+            {
+                if (Creature* pTrigger = m_creature->GetMap()->GetCreature(m_aCrystalTriggerGuids[i]))
+                {
+                    DespawnCrystal(pTrigger);
+                }
+
+                m_aCrystalTriggerGuids[i].Clear();
+            }
         }
 
         void JustSummoned(Creature* pSummoned) override
@@ -206,12 +332,58 @@ struct boss_ossirian : public CreatureScript
                     return;
                 }
 
+                // The crystal was replaced when it was used
                 m_creature->RemoveAurasDueToSpell(SPELL_SUPREME);
                 m_uiSupremeTimer = 45000;
-
-                ((Creature*)pCaster)->ForcedDespawn();
-                DoSpawnNextCrystal();
             }
+        }
+
+        void ReceiveAIEvent(AIEventType eventType, Creature* pSender, Unit* /*pInvoker*/, uint32 /*uiMiscValue*/) override
+        {
+            // Sent by go_ossirian_crystal when a crystal is used
+            if (eventType == AI_EVENT_CUSTOM_A && pSender->GetEntry() == NPC_OSSIRIAN_TRIGGER)
+            {
+                DoReplaceCrystal(pSender);
+            }
+        }
+
+        // A crystal was used: summon its replacement now, as its weakness may
+        // not reach Ossirian (VMaNGOS does the same). A trigger that was not
+        // summoned is the central crystal (position 0).
+        void DoReplaceCrystal(Creature* pTrigger)
+        {
+            if (!m_creature->IsInCombat())
+            {
+                return;
+            }
+
+            uint8 uiUsedPosition = 0;
+            for (uint8 i = 1; i < MAX_CRYSTAL_POSITIONS; ++i)
+            {
+                if (m_aCrystalTriggerGuids[i] == pTrigger->GetObjectGuid())
+                {
+                    uiUsedPosition = i;
+                    m_aCrystalTriggerGuids[i].Clear();
+                    break;
+                }
+            }
+
+            if (pTrigger->IsTemporarySummon())
+            {
+                // Not one of the current crystals
+                if (!uiUsedPosition)
+                {
+                    return;
+                }
+
+                // Its crystal is gone; the trigger goes after its cast
+                pTrigger->ForcedDespawn(USED_TRIGGER_DESPAWN);
+            }
+
+            m_uiPrevCrystalPosition = m_uiLastCrystalPosition;
+            m_uiLastCrystalPosition = uiUsedPosition;
+
+            DoSpawnCrystals();
         }
 
         void MoveInLineOfSight(Unit* pWho) override
@@ -325,11 +497,26 @@ struct go_ossirian_crystal : public GameObjectScript
 {
     go_ossirian_crystal() : GameObjectScript("go_ossirian_crystal") {}
 
-    bool OnUse(Player* /*pPlayer*/, GameObject* pGo) override
+    bool OnUse(Player* pPlayer, GameObject* pGo) override
     {
-        if (Creature* pOssirianTrigger = GetClosestCreatureWithEntry(pGo, NPC_OSSIRIAN_TRIGGER, 10.0f))
+        Creature* pOssirianTrigger = GetClosestCreatureWithEntry(pGo, NPC_OSSIRIAN_TRIGGER, 10.0f);
+
+        // A trigger that is casting was already used
+        if (!pOssirianTrigger || pOssirianTrigger->IsNonMeleeSpellCasted(false))
         {
-            pOssirianTrigger->CastSpell(pOssirianTrigger, aWeaknessSpell[urand(0, 4)], false);
+            return true;
+        }
+
+        pOssirianTrigger->CastSpell(pOssirianTrigger, aWeaknessSpell[urand(0, 4)], false);
+
+        // Tell Ossirian, who replaces the crystal
+        if (ScriptedInstance* pInstance = (ScriptedInstance*)pGo->GetInstanceData())
+        {
+            Creature* pOssirian = pInstance->GetSingleCreatureFromStorage(NPC_OSSIRIAN);
+            if (pOssirian && pOssirian->IsAlive() && pOssirian->AI())
+            {
+                pOssirian->AI()->ReceiveAIEvent(AI_EVENT_CUSTOM_A, pOssirianTrigger, pPlayer, 0);
+            }
         }
 
         return true;
