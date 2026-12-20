@@ -237,6 +237,8 @@ void AddSC_twilight_highlands();
 void AddSC_vashjir();
 void AddSC_instance_baradin_hold();
 void AddSC_boss_alizabal();
+void AddSC_boss_argaloth();
+void AddSC_boss_occuthar();
 #endif
 
 void AddEasternKingdomsScripts()
@@ -448,6 +450,8 @@ void AddEasternKingdomsScripts()
     AddSC_hillsbrad_foothills();
     AddSC_instance_baradin_hold();
     AddSC_boss_alizabal();
+    AddSC_boss_argaloth();
+    AddSC_boss_occuthar();
 #endif
 
 }

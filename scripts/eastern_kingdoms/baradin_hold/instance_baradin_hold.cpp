@@ -26,13 +26,21 @@
 
 /* ScriptData
 SDName: instance_baradin_hold
-SD%Complete: 0%
-SDComment:
+SD%Complete: 100
+SDComment: Encounter states, doors, boss frames, Alizabal's intro and her Disciples of Hate.
 SDCategory: Baradin Hold
 EndScriptData */
 
 #include "precompiled.h"
 #include "baradin_hold.h"
+
+enum
+{
+    SAY_ALIZABAL_INTRO          = -1757000,
+};
+
+static const uint32 aBossEntries[MAX_ENCOUNTER] = { NPC_ARGALOTH, NPC_OCCUTHAR, NPC_ALIZABAL };
+static const uint32 aBossDoors[MAX_ENCOUNTER] = { GO_ARGALOTH_DOOR, GO_OCCUTHAR_DOOR, GO_ALIZABAL_DOOR };
 
 struct is_baradin_hold : public InstanceScript
 {
@@ -48,12 +56,10 @@ struct is_baradin_hold : public InstanceScript
 
             ~instance_baradin_hold() {}
 
-            uint32 m_auiEncounter[MAX_ENCOUNTER];
-            std::string m_strInstData;
-
             void Initialize() override
             {
                 memset(&m_auiEncounter, 0, sizeof(m_auiEncounter));
+                m_uiAlizabalIntro = NOT_STARTED;
             }
 
             bool IsEncounterInProgress() const override
@@ -69,16 +75,6 @@ struct is_baradin_hold : public InstanceScript
                 return false;
             }
 
-            void OnPlayerEnter(Player* pPlayer) override
-            {
-
-            }
-
-            void OnObjectCreate(GameObject* pGo) override
-            {
-
-            }
-
             void OnCreatureCreate(Creature* pCreature) override
             {
                 switch (pCreature->GetEntry())
@@ -88,22 +84,109 @@ struct is_baradin_hold : public InstanceScript
                     case NPC_ALIZABAL:
                         m_mNpcEntryGuidStore[pCreature->GetEntry()] = pCreature->GetObjectGuid();
                         break;
+                    case NPC_DISCIPLE_OF_HATE:
+                        if (m_auiEncounter[TYPE_ALIZABAL] == DONE)
+                        {
+                            pCreature->ForcedDespawn();
+                        }
+                        else
+                        {
+                            m_lDiscipleGuids.push_back(pCreature->GetObjectGuid());
+                        }
+                        break;
+                }
+            }
+
+            void OnObjectCreate(GameObject* pGo) override
+            {
+                switch (pGo->GetEntry())
+                {
+                    case GO_ARGALOTH_DOOR:
+                    case GO_OCCUTHAR_DOOR:
+                    case GO_ALIZABAL_DOOR:
+                        m_mGoEntryGuidStore[pGo->GetEntry()] = pGo->GetObjectGuid();
+                        break;
+                }
+            }
+
+            // The core reports every boss pull, wipe and kill here, so the
+            // boss scripts never have to keep the encounter state themselves.
+            void OnCreatureEnterCombat(Creature* pCreature) override
+            {
+                int32 iType = GetBossType(pCreature->GetEntry());
+                if (iType >= 0)
+                {
+                    SetData(uint32(iType), IN_PROGRESS);
+                }
+            }
+
+            void OnCreatureEvade(Creature* pCreature) override
+            {
+                int32 iType = GetBossType(pCreature->GetEntry());
+                if (iType >= 0)
+                {
+                    SetData(uint32(iType), FAIL);
                 }
             }
 
             void OnCreatureDeath(Creature* pCreature) override
             {
-
-            }
-
-            void OnCreatureEvade(Creature* pCreature)
-            {
-
+                int32 iType = GetBossType(pCreature->GetEntry());
+                if (iType >= 0)
+                {
+                    SetData(uint32(iType), DONE);
+                }
             }
 
             void SetData(uint32 uiType, uint32 uiData) override
             {
+                switch (uiType)
+                {
+                    case TYPE_ARGALOTH:
+                    case TYPE_OCCUTHAR:
+                    case TYPE_ALIZABAL:
+                        if (m_auiEncounter[uiType] == uiData)
+                        {
+                            return;
+                        }
 
+                        m_auiEncounter[uiType] = uiData;
+
+                        // The door shuts the room for the fight and opens on a wipe or a kill
+                        if (GameObject* pDoor = GetSingleGameObjectFromStorage(aBossDoors[uiType]))
+                        {
+                            pDoor->SetGoState(uiData == IN_PROGRESS ? GO_STATE_READY : GO_STATE_ACTIVE);
+                        }
+
+                        if (Creature* pBoss = GetSingleCreatureFromStorage(aBossEntries[uiType]))
+                        {
+                            SendEncounterFrame(uiData == IN_PROGRESS ? ENCOUNTER_FRAME_ENGAGE : ENCOUNTER_FRAME_DISENGAGE, pBoss->GetObjectGuid());
+                        }
+
+                        if (uiType == TYPE_ALIZABAL && uiData == DONE)
+                        {
+                            DespawnDisciples();
+                        }
+                        break;
+                    case TYPE_ALIZABAL_INTRO:
+                        m_uiAlizabalIntro = uiData;
+                        break;
+                    default:
+                        return;
+                }
+
+                if (uiData == DONE)
+                {
+                    OUT_SAVE_INST_DATA;
+
+                    std::ostringstream saveStream;
+                    saveStream << m_auiEncounter[TYPE_ARGALOTH] << " " << m_auiEncounter[TYPE_OCCUTHAR] << " "
+                               << m_auiEncounter[TYPE_ALIZABAL] << " " << m_uiAlizabalIntro;
+                    m_strInstData = saveStream.str();
+
+                    SaveToDB();
+                    OUT_SAVE_INST_DATA_COMPLETE;
+                }
             }
 
             uint32 GetData(uint32 uiType) const override
@@ -113,28 +196,29 @@ struct is_baradin_hold : public InstanceScript
                     return m_auiEncounter[uiType];
                 }
 
+                if (uiType == TYPE_ALIZABAL_INTRO)
+                {
+                    return m_uiAlizabalIntro;
+                }
+
                 return 0;
             }
 
-            void Update(uint32 uiDiff) override
-            {
-                // DialogueUpdate(uiDiff);
-
-            }
-
             const char* Save() const override { return m_strInstData.c_str(); }
-            void Load(const char* in) override
+
+            void Load(const char* chrIn) override
             {
-                if (!in)
+                if (!chrIn)
                 {
                     OUT_LOAD_INST_DATA_FAIL;
                     return;
                 }
 
-                OUT_LOAD_INST_DATA(in);
+                OUT_LOAD_INST_DATA(chrIn);
 
-                std::istringstream loadStream(in);
-                loadStream >> m_auiEncounter[0] >> m_auiEncounter[1] >> m_auiEncounter[2];
+                std::istringstream loadStream(chrIn);
+                loadStream >> m_auiEncounter[TYPE_ARGALOTH] >> m_auiEncounter[TYPE_OCCUTHAR] >> m_auiEncounter[TYPE_ALIZABAL]
+                           >> m_uiAlizabalIntro;
 
                 for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
                 {
@@ -144,10 +228,42 @@ struct is_baradin_hold : public InstanceScript
                     }
                 }
 
+                m_strInstData = chrIn;
                 OUT_LOAD_INST_DATA_COMPLETE;
             }
-        protected:
-            bool m_bFirstSpecialDone;
+
+        private:
+            static int32 GetBossType(uint32 uiEntry)
+            {
+                for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
+                {
+                    if (aBossEntries[i] == uiEntry)
+                    {
+                        return i;
+                    }
+                }
+
+                return -1;
+            }
+
+            // The Disciples of Hate only guard a living Alizabal
+            void DespawnDisciples()
+            {
+                for (GuidList::const_iterator itr = m_lDiscipleGuids.begin(); itr != m_lDiscipleGuids.end(); ++itr)
+                {
+                    if (Creature* pDisciple = instance->GetCreature(*itr))
+                    {
+                        pDisciple->ForcedDespawn();
+                    }
+                }
+
+                m_lDiscipleGuids.clear();
+            }
+
+            uint32 m_auiEncounter[MAX_ENCOUNTER];
+            uint32 m_uiAlizabalIntro;
+            std::string m_strInstData;
+            GuidList m_lDiscipleGuids;
     };
 
     InstanceData* GetInstanceData(Map* pMap) override
@@ -156,18 +272,42 @@ struct is_baradin_hold : public InstanceScript
     }
 };
 
-struct at_baradin_hold : public AreaTriggerScript
-{
-    at_baradin_hold() : AreaTriggerScript("at_baradin_hold") {}
+/*######
+## at_alizabal_intro
+######*/
 
-    bool OnTrigger(Player* pPlayer, AreaTriggerEntry const* pAt) override
+// The first player past Alizabal's door hears her intro, once per lockout.
+struct at_alizabal_intro : public AreaTriggerScript
+{
+    at_alizabal_intro() : AreaTriggerScript("at_alizabal_intro") {}
+
+    bool OnTrigger(Player* pPlayer, AreaTriggerEntry const* /*pAt*/) override
     {
-        return false;
+        if (pPlayer->isGameMaster() || !pPlayer->IsAlive())
+        {
+            return false;
+        }
+
+        ScriptedInstance* pInstance = (ScriptedInstance*)pPlayer->GetInstanceData();
+        if (!pInstance || pInstance->GetData(TYPE_ALIZABAL_INTRO) == DONE || pInstance->GetData(TYPE_ALIZABAL) == DONE)
+        {
+            return false;
+        }
+
+        Creature* pAlizabal = pInstance->GetSingleCreatureFromStorage(NPC_ALIZABAL);
+        if (!pAlizabal || !pAlizabal->IsAlive() || pAlizabal->IsInCombat())
+        {
+            return false;
+        }
+
+        DoScriptText(SAY_ALIZABAL_INTRO, pAlizabal);
+        pInstance->SetData(TYPE_ALIZABAL_INTRO, DONE);
+        return true;
     }
 };
 
 /**
- * Registers the Baradin Hold instance script.
+ * Registers the Baradin Hold instance and area trigger scripts.
  */
 void AddSC_instance_baradin_hold()
 {
@@ -175,16 +315,6 @@ void AddSC_instance_baradin_hold()
 
     s = new is_baradin_hold();
     s->RegisterSelf();
-    s = new at_baradin_hold();
+    s = new at_alizabal_intro();
     s->RegisterSelf();
-
-    //pNewScript = new Script;
-    //pNewScript->Name = "instance_baradin_hold";
-    //pNewScript->GetInstanceData = &GetInstanceData_instance_baradin_hold;
-    //pNewScript->RegisterSelf();
-
-    //pNewScript = new Script;
-    //pNewScript->Name = "at_baradin_hold";
-    //pNewScript->pAreaTrigger = &AreaTrigger_at_baradin_hold;
-    //pNewScript->RegisterSelf();
 }

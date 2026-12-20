@@ -29,17 +29,47 @@
 
 enum
 {
-    MAX_ENCOUNTER           = 3,
+    MAX_ENCOUNTER               = 3,
 
-    TYPE_ARGALOTH           = 0,
-    TYPE_OCCUTHAR           = 1,
-    TYPE_ALIZABAL           = 2,
+    // Encounter types, saved in this order
+    TYPE_ARGALOTH               = 0,
+    TYPE_OCCUTHAR               = 1,
+    TYPE_ALIZABAL               = 2,
+    TYPE_ALIZABAL_INTRO         = 3,                        // DONE once Alizabal has yelled her intro
 
-    // NPCs
-    NPC_ARGALOTH            = 47120,
-    NPC_OCCUTHAR            = 52363,
-    NPC_ALIZABAL            = 55869
+    // Bosses
+    NPC_ARGALOTH                = 47120,
+    NPC_OCCUTHAR                = 52363,
+    NPC_ALIZABAL                = 55869,
 
+    // Encounter creatures
+    NPC_FEL_FLAMES              = 47829,                    // Argaloth: a Fel Firestorm patch
+    NPC_EYESTALK                = 52368,                    // Occu'thar: the seven passengers on his back
+    NPC_FOCUS_FIRE_DUMMY        = 52369,                    // Occu'thar: where Focused Fire lands
+    NPC_EYE_OF_OCCUTHAR         = 52389,                    // Occu'thar: an Eye bound to one player
+
+    // Trash
+    NPC_DISCIPLE_OF_HATE        = 56350,                    // Alizabal's guards: gone once she is dead
+
+    // Doors: open, closed while their boss is engaged
+    GO_ARGALOTH_DOOR            = 207619,
+    GO_OCCUTHAR_DOOR            = 208953,
+    GO_ALIZABAL_DOOR            = 209849,
+
+    AREATRIGGER_ALIZABAL_INTRO  = 7246,                     // just inside Alizabal's door
 };
+
+/// Strips a boss debuff from every player in the instance, after a wipe or a kill.
+inline void RemoveAuraFromInstancePlayers(Map* pMap, uint32 uiSpellId)
+{
+    Map::PlayerList const& lPlayers = pMap->GetPlayers();
+    for (Map::PlayerList::const_iterator itr = lPlayers.begin(); itr != lPlayers.end(); ++itr)
+    {
+        if (Player* pPlayer = itr->getSource())
+        {
+            pPlayer->RemoveAurasDueToSpell(uiSpellId);
+        }
+    }
+}
 
 #endif
