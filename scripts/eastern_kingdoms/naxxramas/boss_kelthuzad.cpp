@@ -617,7 +617,11 @@ struct boss_kelthuzad : public CreatureScript
 
                 if (m_uiPhase == PHASE_NORMAL)
                 {
+#if defined (CLASSIC)
+                    if (m_creature->GetHealthPercent() < 40.0f)     // 40% in 1.12, 45% in WotLK
+#else
                     if (m_creature->GetHealthPercent() < 45.0f)
+#endif
                     {
                         m_uiPhase = PHASE_GUARDIANS;
                         DoScriptText(SAY_REQUEST_AID, m_creature);
