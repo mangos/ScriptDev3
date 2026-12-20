@@ -39,7 +39,7 @@
 enum
 {
     SPELL_SHADOW_FLAME          = 22539,
-    SPELL_WING_BUFFET           = 18500,
+    SPELL_WING_BUFFET           = 23339,                    // BWL drake version (18500 is Onyxia's)
     SPELL_SHADOW_OF_EBONROC     = 23340,
     SPELL_THRASH                = 3391
 };
