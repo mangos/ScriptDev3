@@ -28,7 +28,7 @@
  * ScriptData
  * SDName:      Boss_Magmadar
  * SD%Complete: 75
- * SDComment:   Lava bomb needs still core support
+ * SDComment:   Lava Bomb is handled by the core (dummy effect of 19411)
  * SDCategory:  Molten Core
  * EndScriptData
  */
@@ -43,7 +43,7 @@ enum
     SPELL_FRENZY                = 19451,
     SPELL_MAGMASPIT             = 19449,                    // This is actually a buff he gives himself
     SPELL_PANIC                 = 19408,
-    SPELL_LAVABOMB              = 19411,                    // This calls a dummy server side effect that isn't implemented yet
+    SPELL_LAVABOMB              = 19411,                    // Dummy effect, the core places the lava bomb (GO 177704)
     SPELL_LAVABOMB_ALT          = 19428
 };
 
