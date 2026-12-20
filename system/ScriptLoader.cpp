@@ -232,6 +232,7 @@ void AddSC_wetlands();
 #if defined (CATA) || defined(MISTS)
 void AddSC_gilneas();
 void AddSC_gilneas_city();
+void AddSC_hillsbrad_foothills();
 void AddSC_twilight_highlands();
 void AddSC_vashjir();
 void AddSC_instance_baradin_hold();
@@ -444,6 +445,7 @@ void AddEasternKingdomsScripts()
 #if defined (CATA) || defined(MISTS)
     AddSC_gilneas();
     AddSC_gilneas_city();
+    AddSC_hillsbrad_foothills();
     AddSC_instance_baradin_hold();
     AddSC_boss_alizabal();
 #endif
