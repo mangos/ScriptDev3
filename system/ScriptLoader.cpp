@@ -1142,10 +1142,16 @@ void AddWorldScripts()
 
 // battlegrounds
 void AddSC_battleground();
+#if defined (CLASSIC)
+void AddSC_alterac_valley();
+#endif
 
 void AddBattlegroundScripts()
 {
     AddSC_battleground();
+#if defined (CLASSIC)
+    AddSC_alterac_valley();
+#endif
 }
 
 #if defined (CATA) || defined(MISTS)
