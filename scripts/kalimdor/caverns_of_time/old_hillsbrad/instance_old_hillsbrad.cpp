@@ -97,6 +97,7 @@ struct is_old_hillsbrad : public InstanceScript
                     case NPC_DRAKE:
                     case NPC_SKARLOC:
                     case NPC_EPOCH:
+                    case NPC_COMMANDER_MOGRAINE:
                         m_mNpcEntryGuidStore[pCreature->GetEntry()] = pCreature->GetObjectGuid();
                         break;
                     case NPC_ORC_PRISONER:

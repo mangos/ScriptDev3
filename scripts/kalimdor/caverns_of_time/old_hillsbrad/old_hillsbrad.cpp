@@ -35,6 +35,8 @@ EndScriptData */
 npc_erozion
 npc_thrall_old_hillsbrad
 npc_taretha
+npc_commander_mograine
+at_southshore_inn
 EndContentData */
 
 #include "precompiled.h"
@@ -1433,6 +1435,421 @@ struct npc_taretha : public CreatureScript
     }
 };
 
+/*######
+## npc_commander_mograine
+## The Ashbringer scene in the Southshore inn. It starts when a player walks in
+## and ends with Chef Jessen telling everybody to be quiet.
+## Lines, order and timing as in the CMaNGOS TBC database.
+######*/
+
+enum
+{
+    SAY_MOGRAINE_1                  = -1560059,
+    SAY_MOGRAINE_2                  = -1560060,
+    EMOTE_MOGRAINE_WHISPER          = -1560061,
+    SAY_MOGRAINE_3                  = -1560062,
+    SAY_MOGRAINE_4                  = -1560063,
+    SAY_MOGRAINE_5                  = -1560064,
+    EMOTE_GASPS                     = -1560065,
+    SAY_MOGRAINE_6                  = -1560066,
+    EMOTE_TIRION_NODS               = -1560067,
+    SAY_TIRION_1                    = -1560068,
+    SAY_DOAN_1                      = -1560069,
+    SAY_MOGRAINE_7                  = -1560070,
+    SAY_MOGRAINE_8                  = -1560071,
+    EMOTE_MOGRAINE_CHEST            = -1560072,
+    SAY_ABBENDIS_1                  = -1560073,
+    SAY_MOGRAINE_9                  = -1560074,
+    SAY_MOGRAINE_10                 = -1560075,
+    SAY_MOGRAINE_11                 = -1560076,
+    EMOTE_MOGRAINE_HAND             = -1560077,
+    SAY_MOGRAINE_12                 = -1560078,
+    SAY_ISILLIEN_1                  = -1560079,
+    EMOTE_MOGRAINE_HEAD             = -1560080,
+    SAY_MOGRAINE_13                 = -1560081,
+    SAY_MOGRAINE_14                 = -1560082,
+    SAY_MOGRAINE_15                 = -1560083,
+    SAY_MOGRAINE_16                 = -1560084,
+    SAY_ISILLIEN_2                  = -1560085,
+    EMOTE_SHOCK                     = -1560086,
+    SAY_MOGRAINE_17                 = -1560087,
+    SAY_TIRION_2                    = -1560088,
+    SAY_FAIRBANKS_1                 = -1560089,
+    SAY_MOGRAINE_18                 = -1560090,
+    SAY_MOGRAINE_19                 = -1560091,
+    EMOTE_MOGRAINE_REACH            = -1560092,
+    SAY_MOGRAINE_20                 = -1560093,
+    SAY_ISILLIEN_3                  = -1560094,
+    EMOTE_MOGRAINE_CLOSE            = -1560095,
+    SAY_MOGRAINE_21                 = -1560096,
+    SAY_MOGRAINE_22                 = -1560097,
+    SAY_THE_ASHBRINGER              = -1560098,
+    SAY_JESSEN_1                    = -1560099,
+    SAY_JESSEN_2                    = -1560100,
+    SAY_JESSEN_3                    = -1560101,
+    SAY_JESSEN_4                    = -1560102,
+    SAY_JESSEN_5                    = -1560103,
+
+    SPELL_SMITE                     = 35155,                // these four hit the Event Generator (20391) at the crystal
+    SPELL_HOLY_SHOCK                = 35160,
+    SPELL_HEAL                      = 35162,
+    SPELL_JUDGEMENT                 = 35170,
+    SPELL_TOUCHED_BY_THE_LIGHT      = 35172,
+
+    GO_DARK_CRYSTAL                 = 184306,
+    GO_LIGHT_CRYSTAL                = 184307,
+    GO_MOGRAINES_STRONGBOX          = 184308,
+
+    // what a step does, and what its uiParam is
+    SCENE_SAY                       = 0,                    // text
+    SCENE_EMOTE                     = 1,                    // emote
+    SCENE_CAST                      = 2,                    // spell
+    SCENE_FACE                      = 3,                    // creature entry
+    SCENE_FACE_CRYSTAL              = 4,
+    SCENE_STAND                     = 5,                    // stand state
+    SCENE_MOVE                      = 6,                    // index in aSceneSpots
+    SCENE_SIT_DOWN                  = 7,                    // back on the chair
+    SCENE_TURN_BACK                 = 8,                    // to the spawn orientation
+    SCENE_CHEST_SHOW                = 9,
+    SCENE_CHEST_OPEN                = 10,
+    SCENE_CHEST_CLOSE               = 11,
+    SCENE_CHEST_HIDE                = 12,
+    SCENE_CRYSTAL                   = 13,                   // gameobject entry that replaces the current crystal, 0 for none
+
+    SPOT_MOGRAINE_TABLE             = 0,
+    SPOT_MOGRAINE_CHAIR             = 1,
+    SPOT_JESSEN_DOOR                = 2,
+    SPOT_JESSEN_BAR                 = 3,
+    SPOT_JESSEN_INN                 = 4,
+    SPOT_JESSEN_BACK                = 5,
+    SPOT_JESSEN_KITCHEN             = 6,
+
+    TIME_SCENE_REPEAT               = 10 * MINUTE * IN_MILLISECONDS,
+    TIME_OBJECT_DESPAWN             = 5 * MINUTE * IN_MILLISECONDS,     // in case the scene is cut short
+};
+
+static const float aSceneSpots[][3] =
+{
+    {1818.665f, 1029.883f, 11.098f},
+    {1819.098f, 1030.047f, 11.167f},
+    {1813.269f, 1010.926f, 11.838f},
+    {1812.706f, 1019.186f, 11.767f},
+    {1811.667f, 1025.133f, 11.767f},
+    {1812.899f, 1010.824f, 11.831f},
+    {1816.141f, 1006.596f, 11.906f},
+};
+
+static const float aStrongboxLoc[4]    = {1816.698f, 1031.316f, 11.848f, 0.017f};
+static const float aDarkCrystalLoc[4]  = {1816.721f, 1031.307f, 12.132f, 3.822f};
+static const float aLightCrystalLoc[4] = {1816.681f, 1031.386f, 12.785f, 6.231f};
+
+struct SceneStep
+{
+    uint32 uiTime;                                          // since the start of the scene
+    uint32 uiActor;
+    uint32 uiAction;
+    int32  iParam;
+};
+
+static const SceneStep aAshbringerScene[] =
+{
+    {      0, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_1               },
+    {   4000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_2               },
+    {  13000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_MOGRAINE_WHISPER       },
+    {  14000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_3               },
+    {  17000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_4               },
+    {  25000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_5               },
+    {  32000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_GASPS                  },
+    {  35000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_6               },
+    {  42000, NPC_TIRION_FORDRING,    SCENE_SAY,           EMOTE_TIRION_NODS            },
+    {  45000, NPC_TIRION_FORDRING,    SCENE_SAY,           SAY_TIRION_1                 },
+    {  49000, NPC_ARCANIST_DOAN,      SCENE_SAY,           SAY_DOAN_1                   },
+    {  56000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_7               },
+    {  63000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_8               },
+    {  66000, NPC_COMMANDER_MOGRAINE, SCENE_CHEST_SHOW,    0                            },
+    {  70000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_MOGRAINE_CHEST         },
+    {  71000, NPC_COMMANDER_MOGRAINE, SCENE_CHEST_OPEN,    0                            },
+    {  71000, NPC_COMMANDER_MOGRAINE, SCENE_CRYSTAL,       GO_DARK_CRYSTAL              },
+    {  72000, NPC_ABBENDIS,           SCENE_FACE_CRYSTAL,  0                            },
+    {  73000, NPC_ABBENDIS,           SCENE_EMOTE,         EMOTE_ONESHOT_WOUNDCRITICAL  },
+    {  75000, NPC_ABBENDIS,           SCENE_SAY,           SAY_ABBENDIS_1               },
+    {  78000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_9               },
+    {  81000, NPC_ABBENDIS,           SCENE_FACE,          NPC_COMMANDER_MOGRAINE       },
+    {  83000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_10              },
+    {  89000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_11              },
+    {  92000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_MOGRAINE_HAND          },
+    {  97000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_12              },
+    { 100000, NPC_ISILLIEN,           SCENE_FACE,          NPC_COMMANDER_MOGRAINE       },
+    { 102000, NPC_ISILLIEN,           SCENE_SAY,           SAY_ISILLIEN_1               },
+    { 107000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_MOGRAINE_HEAD          },
+    { 109000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_13              },
+    { 112000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_14              },
+    { 115000, NPC_COMMANDER_MOGRAINE, SCENE_EMOTE,         EMOTE_ONESHOT_QUESTION       },
+    { 118000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_15              },
+    { 121000, NPC_COMMANDER_MOGRAINE, SCENE_EMOTE,         EMOTE_ONESHOT_QUESTION       },
+    { 125000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_16              },
+    { 128000, NPC_COMMANDER_MOGRAINE, SCENE_EMOTE,         EMOTE_ONESHOT_QUESTION       },
+    { 133000, NPC_ISILLIEN,           SCENE_SAY,           SAY_ISILLIEN_2               },
+    { 135000, NPC_ISILLIEN,           SCENE_FACE_CRYSTAL,  0                            },
+    { 137000, NPC_ISILLIEN,           SCENE_EMOTE,         EMOTE_ONESHOT_POINT          },
+    { 139000, NPC_ISILLIEN,           SCENE_CAST,          SPELL_SMITE                  },
+    { 143000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_SHOCK                  },
+    { 144000, NPC_COMMANDER_MOGRAINE, SCENE_STAND,         UNIT_STAND_STATE_STAND       },
+    { 144000, NPC_COMMANDER_MOGRAINE, SCENE_MOVE,          SPOT_MOGRAINE_TABLE          },
+    { 147000, NPC_COMMANDER_MOGRAINE, SCENE_FACE_CRYSTAL,  0                            },
+    { 149000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_17              },
+    { 152000, NPC_COMMANDER_MOGRAINE, SCENE_EMOTE,         EMOTE_ONESHOT_EXCLAMATION    },
+    { 155000, NPC_TIRION_FORDRING,    SCENE_SAY,           SAY_TIRION_2                 },
+    { 158000, NPC_TIRION_FORDRING,    SCENE_CAST,          SPELL_HOLY_SHOCK             },
+    { 162000, NPC_FAIRBANKS,          SCENE_FACE_CRYSTAL,  0                            },
+    { 163000, NPC_FAIRBANKS,          SCENE_SAY,           SAY_FAIRBANKS_1              },
+    { 166000, NPC_FAIRBANKS,          SCENE_CAST,          SPELL_HEAL                   },
+    { 169000, NPC_ABBENDIS,           SCENE_FACE_CRYSTAL,  0                            },
+    { 169000, NPC_ISILLIEN,           SCENE_FACE_CRYSTAL,  0                            },
+    { 169000, NPC_ABBENDIS,           SCENE_CAST,          SPELL_HOLY_SHOCK             },
+    { 169000, NPC_TIRION_FORDRING,    SCENE_CAST,          SPELL_HOLY_SHOCK             },
+    { 170000, NPC_FAIRBANKS,          SCENE_CAST,          SPELL_SMITE                  },
+    { 171000, NPC_ISILLIEN,           SCENE_CAST,          SPELL_SMITE                  },
+    { 171000, NPC_TIRION_FORDRING,    SCENE_CAST,          SPELL_JUDGEMENT              },
+    { 172000, NPC_ABBENDIS,           SCENE_CAST,          SPELL_HOLY_SHOCK             },
+    { 173000, NPC_FAIRBANKS,          SCENE_CAST,          SPELL_HEAL                   },
+    { 174000, NPC_ISILLIEN,           SCENE_CAST,          SPELL_SMITE                  },
+    { 175000, NPC_ABBENDIS,           SCENE_CAST,          SPELL_HOLY_SHOCK             },
+    { 175000, NPC_FAIRBANKS,          SCENE_CAST,          SPELL_SMITE                  },
+    { 176000, NPC_ISILLIEN,           SCENE_CAST,          SPELL_SMITE                  },
+    { 176000, NPC_TIRION_FORDRING,    SCENE_CAST,          SPELL_JUDGEMENT              },
+    { 177000, NPC_FAIRBANKS,          SCENE_CAST,          SPELL_SMITE                  },
+    { 179000, NPC_ABBENDIS,           SCENE_CAST,          SPELL_HEAL                   },
+    { 179000, NPC_ISILLIEN,           SCENE_CAST,          SPELL_SMITE                  },
+    { 179000, NPC_TIRION_FORDRING,    SCENE_CAST,          SPELL_HEAL                   },
+    { 180000, NPC_FAIRBANKS,          SCENE_CAST,          SPELL_HEAL                   },
+    { 181000, NPC_ISILLIEN,           SCENE_CAST,          SPELL_HEAL                   },
+    { 182000, NPC_ABBENDIS,           SCENE_CAST,          SPELL_HEAL                   },
+    { 183000, NPC_TIRION_FORDRING,    SCENE_CAST,          SPELL_HOLY_SHOCK             },
+    { 184000, NPC_COMMANDER_MOGRAINE, SCENE_CRYSTAL,       GO_LIGHT_CRYSTAL             },
+    { 189000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_18              },
+    { 191000, NPC_COMMANDER_MOGRAINE, SCENE_EMOTE,         EMOTE_ONESHOT_POINT          },
+    { 193000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_19              },
+    { 196000, NPC_COMMANDER_MOGRAINE, SCENE_FACE_CRYSTAL,  0                            },
+    { 198000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_MOGRAINE_REACH         },
+    { 199500, NPC_COMMANDER_MOGRAINE, SCENE_CAST,          SPELL_TOUCHED_BY_THE_LIGHT   },
+    { 199500, NPC_COMMANDER_MOGRAINE, SCENE_STAND,         UNIT_STAND_STATE_KNEEL       },
+    { 203000, NPC_COMMANDER_MOGRAINE, SCENE_EMOTE,         EMOTE_ONESHOT_CRY            },
+    { 206000, NPC_COMMANDER_MOGRAINE, SCENE_EMOTE,         EMOTE_ONESHOT_CRY            },
+    { 209000, NPC_COMMANDER_MOGRAINE, SCENE_STAND,         UNIT_STAND_STATE_STAND       },
+    { 211000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_20              },
+    { 217000, NPC_ISILLIEN,           SCENE_FACE,          NPC_COMMANDER_MOGRAINE       },
+    { 219000, NPC_ISILLIEN,           SCENE_SAY,           SAY_ISILLIEN_3               },
+    { 222000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           EMOTE_MOGRAINE_CLOSE         },
+    { 222000, NPC_COMMANDER_MOGRAINE, SCENE_CHEST_CLOSE,   0                            },
+    { 223000, NPC_COMMANDER_MOGRAINE, SCENE_CRYSTAL,       0                            },
+    { 226000, NPC_COMMANDER_MOGRAINE, SCENE_MOVE,          SPOT_MOGRAINE_CHAIR          },
+    { 226000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_21              },
+    { 227000, NPC_COMMANDER_MOGRAINE, SCENE_CHEST_HIDE,    0                            },
+    { 229500, NPC_COMMANDER_MOGRAINE, SCENE_SIT_DOWN,      0                            },
+    { 234000, NPC_COMMANDER_MOGRAINE, SCENE_SAY,           SAY_MOGRAINE_22              },
+    { 245000, NPC_TIRION_FORDRING,    SCENE_SAY,           SAY_THE_ASHBRINGER           },
+    { 248000, NPC_ISILLIEN,           SCENE_SAY,           SAY_THE_ASHBRINGER           },
+    { 248000, NPC_ABBENDIS,           SCENE_SAY,           SAY_THE_ASHBRINGER           },
+    { 248000, NPC_FAIRBANKS,          SCENE_SAY,           SAY_THE_ASHBRINGER           },
+    { 248000, NPC_ARCANIST_DOAN,      SCENE_SAY,           SAY_THE_ASHBRINGER           },
+    { 254000, NPC_CHEF_JESSEN,        SCENE_SAY,           SAY_JESSEN_1                 },
+    { 257000, NPC_CHEF_JESSEN,        SCENE_MOVE,          SPOT_JESSEN_DOOR             },
+    { 258800, NPC_CHEF_JESSEN,        SCENE_MOVE,          SPOT_JESSEN_BAR              },
+    { 261800, NPC_CHEF_JESSEN,        SCENE_MOVE,          SPOT_JESSEN_INN              },
+    { 265500, NPC_CHEF_JESSEN,        SCENE_SAY,           SAY_JESSEN_2                 },
+    { 268500, NPC_CHEF_JESSEN,        SCENE_FACE,          NPC_COMMANDER_MOGRAINE       },
+    { 270500, NPC_CHEF_JESSEN,        SCENE_SAY,           SAY_JESSEN_3                 },
+    { 275500, NPC_CHEF_JESSEN,        SCENE_SAY,           SAY_JESSEN_4                 },
+    { 280500, NPC_CHEF_JESSEN,        SCENE_SAY,           SAY_JESSEN_5                 },
+    { 283500, NPC_CHEF_JESSEN,        SCENE_EMOTE,         EMOTE_ONESHOT_RUDE           },
+    { 286500, NPC_CHEF_JESSEN,        SCENE_MOVE,          SPOT_JESSEN_BACK             },
+    { 291800, NPC_CHEF_JESSEN,        SCENE_MOVE,          SPOT_JESSEN_KITCHEN          },
+    { 294500, NPC_CHEF_JESSEN,        SCENE_TURN_BACK,     0                            },
+};
+
+struct npc_commander_mograine : public CreatureScript
+{
+    npc_commander_mograine() : CreatureScript("npc_commander_mograine") {}
+
+    struct npc_commander_mograineAI : public ScriptedAI
+    {
+        npc_commander_mograineAI(Creature* pCreature) : ScriptedAI(pCreature),
+            m_bRunning(false),
+            m_uiSceneTime(0),
+            m_uiStep(0)
+        {
+        }
+
+        bool m_bRunning;
+        uint32 m_uiSceneTime;
+        uint32 m_uiStep;
+
+        ObjectGuid m_strongboxGuid;
+        ObjectGuid m_crystalGuid;
+
+        void Reset() override {}
+
+        void ReceiveAIEvent(AIEventType eventType, Creature* /*pSender*/, Unit* /*pInvoker*/, uint32 /*uiMiscValue*/) override
+        {
+            if (eventType == AI_EVENT_CUSTOM_A && !m_bRunning)
+            {
+                m_bRunning = true;
+                m_uiSceneTime = 0;
+                m_uiStep = 0;
+            }
+        }
+
+        GameObject* SummonSceneObject(uint32 uiEntry, float const* pLoc)
+        {
+            GameObject* pGo = m_creature->SummonGameObject(uiEntry, pLoc[0], pLoc[1], pLoc[2], pLoc[3], TIME_OBJECT_DESPAWN);
+            if (pGo)
+            {
+                pGo->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT);
+            }
+            return pGo;
+        }
+
+        void RemoveSceneObject(ObjectGuid& guid)
+        {
+            if (GameObject* pGo = m_creature->GetMap()->GetGameObject(guid))
+            {
+                pGo->Delete();
+            }
+            guid.Clear();
+        }
+
+        void DoSceneStep(SceneStep const& step)
+        {
+            Creature* pActor = step.uiActor == NPC_COMMANDER_MOGRAINE ? m_creature : GetClosestCreatureWithEntry(m_creature, step.uiActor, 40.0f);
+            if (!pActor || !pActor->IsAlive())
+            {
+                return;
+            }
+
+            switch (step.uiAction)
+            {
+                case SCENE_SAY:
+                    DoScriptText(step.iParam, pActor);
+                    break;
+                case SCENE_EMOTE:
+                    pActor->HandleEmote(step.iParam);
+                    break;
+                case SCENE_CAST:
+                    pActor->CastSpell(pActor, step.iParam, true);
+                    break;
+                case SCENE_FACE:
+                    if (Creature* pTarget = GetClosestCreatureWithEntry(pActor, step.iParam, 40.0f))
+                    {
+                        pActor->SetFacingToObject(pTarget);
+                    }
+                    break;
+                case SCENE_FACE_CRYSTAL:
+                    if (GameObject* pCrystal = m_creature->GetMap()->GetGameObject(m_crystalGuid))
+                    {
+                        pActor->SetFacingToObject(pCrystal);
+                    }
+                    break;
+                case SCENE_STAND:
+                    pActor->SetStandState(step.iParam);
+                    break;
+                case SCENE_MOVE:
+                    pActor->SetWalk(true);
+                    pActor->GetMotionMaster()->MovePoint(step.iParam, aSceneSpots[step.iParam][0], aSceneSpots[step.iParam][1], aSceneSpots[step.iParam][2], false);
+                    break;
+                case SCENE_SIT_DOWN:
+                    pActor->GetMotionMaster()->MoveIdle();
+                    pActor->NearTeleportTo(pActor->Spawn().X(), pActor->Spawn().Y(), pActor->Spawn().Z(), pActor->Spawn().Facing());
+                    pActor->SetStandState(UNIT_STAND_STATE_SIT_MEDIUM_CHAIR);
+                    break;
+                case SCENE_TURN_BACK:
+                    pActor->GetMotionMaster()->MoveIdle();
+                    pActor->SetFacingTo(pActor->Spawn().Facing());
+                    break;
+                case SCENE_CHEST_SHOW:
+                    RemoveSceneObject(m_strongboxGuid);
+                    if (GameObject* pChest = SummonSceneObject(GO_MOGRAINES_STRONGBOX, aStrongboxLoc))
+                    {
+                        m_strongboxGuid = pChest->GetObjectGuid();
+                    }
+                    break;
+                case SCENE_CHEST_OPEN:
+                case SCENE_CHEST_CLOSE:
+                    if (GameObject* pChest = m_creature->GetMap()->GetGameObject(m_strongboxGuid))
+                    {
+                        pChest->SetGoState(step.uiAction == SCENE_CHEST_OPEN ? GO_STATE_ACTIVE : GO_STATE_READY);
+                    }
+                    break;
+                case SCENE_CHEST_HIDE:
+                    RemoveSceneObject(m_strongboxGuid);
+                    break;
+                case SCENE_CRYSTAL:
+                    RemoveSceneObject(m_crystalGuid);
+                    if (step.iParam)
+                    {
+                        if (GameObject* pCrystal = SummonSceneObject(step.iParam, step.iParam == GO_DARK_CRYSTAL ? aDarkCrystalLoc : aLightCrystalLoc))
+                        {
+                            m_crystalGuid = pCrystal->GetObjectGuid();
+                        }
+                    }
+                    break;
+            }
+        }
+
+        void UpdateAI(const uint32 uiDiff) override
+        {
+            if (!m_bRunning)
+            {
+                return;
+            }
+
+            m_uiSceneTime += uiDiff;
+
+            while (m_uiStep < countof(aAshbringerScene) && aAshbringerScene[m_uiStep].uiTime <= m_uiSceneTime)
+            {
+                DoSceneStep(aAshbringerScene[m_uiStep]);
+                ++m_uiStep;
+            }
+
+            if (m_uiSceneTime >= TIME_SCENE_REPEAT)
+            {
+                m_bRunning = false;                         // the next player to walk in starts it again
+            }
+        }
+    };
+
+    CreatureAI* GetAI(Creature* pCreature) override
+    {
+        return new npc_commander_mograineAI(pCreature);
+    }
+};
+
+/*######
+## at_southshore_inn
+######*/
+
+struct at_southshore_inn : public AreaTriggerScript
+{
+    at_southshore_inn() : AreaTriggerScript("at_southshore_inn") {}
+
+    bool OnTrigger(Player* pPlayer, AreaTriggerEntry const* /*pAt*/) override
+    {
+        if (ScriptedInstance* pInstance = (ScriptedInstance*)pPlayer->GetInstanceData())
+        {
+            if (Creature* pMograine = pInstance->GetSingleCreatureFromStorage(NPC_COMMANDER_MOGRAINE))
+            {
+                if (CreatureAI* pMograineAI = pMograine->AI())
+                {
+                    pMograineAI->ReceiveAIEvent(AI_EVENT_CUSTOM_A, pMograine, pPlayer, 0);
+                }
+            }
+        }
+
+        // the core still has to handle the trigger: it makes the inn a rest area
+        return false;
+    }
+};
+
 void AddSC_old_hillsbrad()
 {
     Script* s;
@@ -1442,6 +1859,10 @@ void AddSC_old_hillsbrad()
     s = new npc_thrall_old_hillsbrad();
     s->RegisterSelf();
     s = new npc_taretha();
+    s->RegisterSelf();
+    s = new npc_commander_mograine();
+    s->RegisterSelf();
+    s = new at_southshore_inn();
     s->RegisterSelf();
 
     //pNewScript = new Script;
