@@ -1525,7 +1525,6 @@ enum
     SPOT_JESSEN_KITCHEN             = 6,
 
     TIME_SCENE_REPEAT               = 10 * MINUTE * IN_MILLISECONDS,
-    TIME_OBJECT_DESPAWN             = 5 * MINUTE * IN_MILLISECONDS,     // in case the scene is cut short
 };
 
 static const float aSceneSpots[][3] =
@@ -1690,6 +1689,13 @@ struct npc_commander_mograine : public CreatureScript
 
         void Reset() override {}
 
+        void JustDied(Unit* /*pKiller*/) override
+        {
+            m_bRunning = false;
+            RemoveSceneObject(m_crystalGuid);
+            RemoveSceneObject(m_strongboxGuid);
+        }
+
         void ReceiveAIEvent(AIEventType eventType, Creature* /*pSender*/, Unit* /*pInvoker*/, uint32 /*uiMiscValue*/) override
         {
             if (eventType == AI_EVENT_CUSTOM_A && !m_bRunning)
@@ -1702,7 +1708,8 @@ struct npc_commander_mograine : public CreatureScript
 
         GameObject* SummonSceneObject(uint32 uiEntry, float const* pLoc)
         {
-            GameObject* pGo = m_creature->SummonGameObject(uiEntry, pLoc[0], pLoc[1], pLoc[2], pLoc[3], TIME_OBJECT_DESPAWN);
+            // no despawn time: with one the core shows the object to GMs only
+            GameObject* pGo = m_creature->SummonGameObject(uiEntry, pLoc[0], pLoc[1], pLoc[2], pLoc[3], 0);
             if (pGo)
             {
                 pGo->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT);
