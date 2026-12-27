@@ -46,6 +46,9 @@
 #include "precompiled.h"
 #include "escort_ai.h"
 #include "follower_ai.h"
+#include "TemporarySummon.h"
+#include "movement/MoveSpline.h"
+#include "movement/MoveSplineInit.h"
 
 /*######
 ## mob_aquementas
@@ -189,70 +192,288 @@ enum
     SPELL_QID_10277             = 34883,
 
     QUEST_ID_CAVERNS_OF_TIME    = 10277,
+
+    POINT_TOUR_START            = 0,                        // where she is summoned
+    POINT_TOUR_END              = 26,
+
+    // What she does besides talking
+    TOUR_ACTION_NONE            = 0,
+    TOUR_ACTION_FACE_PLAYER     = 1,
+    TOUR_ACTION_FACE_ANGLE      = 2,
+    TOUR_ACTION_WALK_ON         = 3,
+    TOUR_ACTION_CREDIT          = 4,
+    TOUR_ACTION_LEAVE           = 5,
 };
+
+struct CustodianTourPoint
+{
+    float fX, fY, fZ;
+};
+
+// Point 1 is the first entry; places as in the CMaNGOS TBC database
+static const CustodianTourPoint aCustodianPath[POINT_TOUR_END] =
+{
+    { -8383.02f, -4244.39f, -206.64f },
+    { -8401.54f, -4229.18f, -206.69f },
+    { -8431.32f, -4205.24f, -209.30f },
+    { -8446.20f, -4199.22f, -211.24f },                     // 4: Old Hillsbrad
+    { -8458.11f, -4211.28f, -213.50f },
+    { -8474.04f, -4211.07f, -214.74f },
+    { -8496.17f, -4213.95f, -214.26f },
+    { -8535.09f, -4218.92f, -212.53f },
+    { -8570.05f, -4231.13f, -211.27f },
+    { -8598.16f, -4247.17f, -210.47f },
+    { -8627.35f, -4268.63f, -210.48f },                     // 11: The Black Morass
+    { -8621.25f, -4292.46f, -210.91f },
+    { -8607.38f, -4337.51f, -212.13f },                     // 13: the collapsing timeway
+    { -8577.15f, -4359.43f, -214.55f },
+    { -8561.28f, -4380.34f, -215.38f },
+    { -8540.86f, -4399.46f, -216.25f },
+    { -8523.85f, -4407.74f, -216.45f },                     // 17: about the ranking
+    { -8488.36f, -4429.71f, -215.94f },
+    { -8443.82f, -4427.04f, -213.42f },
+    { -8409.72f, -4412.88f, -211.17f },
+    { -8379.64f, -4393.75f, -208.47f },
+    { -8359.08f, -4369.81f, -208.17f },
+    { -8358.58f, -4360.84f, -208.15f },                     // 23: Mount Hyjal
+    { -8363.00f, -4342.10f, -208.68f },
+    { -8367.57f, -4306.75f, -209.52f },
+    { -8374.00f, -4286.13f, -208.73f },                     // 26: back at Andormu
+};
+
+struct CustodianTourStep
+{
+    uint32 uiPoint;                                         // the stop it belongs to
+    uint32 uiTime;                                          // milliseconds after the arrival there
+    int32 iText;
+    uint32 uiEmote;
+    uint32 uiAction;
+    float fAngle;
+};
+
+static const CustodianTourStep aCustodianSteps[] =
+{
+    { POINT_TOUR_START, 0,     WHISPER_CUSTODIAN_1,  EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { POINT_TOUR_START, 11000, WHISPER_CUSTODIAN_2,  EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { POINT_TOUR_START, 26000, WHISPER_CUSTODIAN_3,  EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { POINT_TOUR_START, 38000, WHISPER_CUSTODIAN_4,  EMOTE_ONESHOT_YES,   TOUR_ACTION_NONE,        0.0f },
+    { POINT_TOUR_START, 39000, 0,                    0,                   TOUR_ACTION_WALK_ON,     0.0f },
+
+    { 4,                0,     0,                    0,                   TOUR_ACTION_FACE_PLAYER, 0.0f },
+    { 4,                2000,  WHISPER_CUSTODIAN_5,  EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 4,                11000, WHISPER_CUSTODIAN_6,  EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 4,                26000, WHISPER_CUSTODIAN_7,  EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 4,                40000, 0,                    0,                   TOUR_ACTION_FACE_ANGLE,  1.466f },
+    { 4,                41000, WHISPER_CUSTODIAN_8,  EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 4,                47000, 0,                    EMOTE_ONESHOT_POINT, TOUR_ACTION_NONE,        0.0f },
+    { 4,                54000, WHISPER_CUSTODIAN_9,  EMOTE_ONESHOT_POINT, TOUR_ACTION_NONE,        0.0f },
+    { 4,                59000, 0,                    0,                   TOUR_ACTION_FACE_PLAYER, 0.0f },
+    { 4,                60000, 0,                    EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 4,                75000, WHISPER_CUSTODIAN_4,  EMOTE_ONESHOT_YES,   TOUR_ACTION_NONE,        0.0f },
+    { 4,                80000, 0,                    0,                   TOUR_ACTION_WALK_ON,     0.0f },
+
+    { 11,               0,     0,                    EMOTE_ONESHOT_POINT, TOUR_ACTION_FACE_ANGLE,  2.583f },
+    { 11,               1000,  0,                    0,                   TOUR_ACTION_FACE_PLAYER, 0.0f },
+    { 11,               2000,  WHISPER_CUSTODIAN_10, EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 11,               23000, WHISPER_CUSTODIAN_4,  EMOTE_ONESHOT_YES,   TOUR_ACTION_NONE,        0.0f },
+    { 11,               29000, 0,                    0,                   TOUR_ACTION_WALK_ON,     0.0f },
+
+    { 13,               0,     0,                    0,                   TOUR_ACTION_FACE_PLAYER, 0.0f },
+    { 13,               1000,  WHISPER_CUSTODIAN_11, EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 13,               4000,  0,                    EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 13,               10000, 0,                    0,                   TOUR_ACTION_WALK_ON,     0.0f },
+
+    { 17,               0,     0,                    0,                   TOUR_ACTION_FACE_PLAYER, 0.0f },
+    { 17,               1000,  WHISPER_CUSTODIAN_12, EMOTE_ONESHOT_TALK,  TOUR_ACTION_NONE,        0.0f },
+    { 17,               22000, WHISPER_CUSTODIAN_4,  EMOTE_ONESHOT_YES,   TOUR_ACTION_NONE,        0.0f },
+    { 17,               27000, 0,                    0,                   TOUR_ACTION_WALK_ON,     0.0f },
+
+    { 23,               0,     0,                    0,                   TOUR_ACTION_FACE_ANGLE,  0.192f },
+    { 23,               1000,  WHISPER_CUSTODIAN_13, EMOTE_ONESHOT_POINT, TOUR_ACTION_NONE,        0.0f },
+    { 23,               22000, WHISPER_CUSTODIAN_4,  EMOTE_ONESHOT_YES,   TOUR_ACTION_NONE,        0.0f },
+    { 23,               26000, 0,                    0,                   TOUR_ACTION_WALK_ON,     0.0f },
+
+    { POINT_TOUR_END,   0,     0,                    0,                   TOUR_ACTION_FACE_PLAYER, 0.0f },
+    { POINT_TOUR_END,   1000,  WHISPER_CUSTODIAN_14, EMOTE_ONESHOT_TALK,  TOUR_ACTION_CREDIT,      0.0f },
+    { POINT_TOUR_END,   7000,  0,                    0,                   TOUR_ACTION_LEAVE,       0.0f },
+};
+
+static const uint32 CUSTODIAN_STEP_COUNT = sizeof(aCustodianSteps) / sizeof(aCustodianSteps[0]);
+static const float CUSTODIAN_START_RADIUS = 10.0f;
+static const float CUSTODIAN_LOST_RADIUS = 100.0f;
 
 struct npc_custodian_of_time : public CreatureScript
 {
     npc_custodian_of_time() : CreatureScript("npc_custodian_of_time") {}
 
-    struct npc_custodian_of_timeAI : public npc_escortAI
+    struct npc_custodian_of_timeAI : public ScriptedAI
     {
-        npc_custodian_of_timeAI(Creature* pCreature) : npc_escortAI(pCreature) { Reset(); }
-
-        void WaypointReached(uint32 uiPointId) override
+        npc_custodian_of_timeAI(Creature* pCreature) : ScriptedAI(pCreature),
+            m_uiPoint(POINT_TOUR_START),
+            m_uiStep(0),
+            m_uiStopTimer(0),
+            m_uiPlayerCheckTimer(1000),
+            m_bIsWalking(false)
         {
-            Player* pPlayer = GetPlayerForEscort();
-
-            if (!pPlayer)
-            {
-                return;
-            }
-
-            switch (uiPointId)
-            {
-                case 0: DoScriptText(WHISPER_CUSTODIAN_1, m_creature, pPlayer); break;
-                case 1: DoScriptText(WHISPER_CUSTODIAN_2, m_creature, pPlayer); break;
-                case 2: DoScriptText(WHISPER_CUSTODIAN_3, m_creature, pPlayer); break;
-                case 3: DoScriptText(WHISPER_CUSTODIAN_4, m_creature, pPlayer); break;
-                case 5: DoScriptText(WHISPER_CUSTODIAN_5, m_creature, pPlayer); break;
-                case 6: DoScriptText(WHISPER_CUSTODIAN_6, m_creature, pPlayer); break;
-                case 7: DoScriptText(WHISPER_CUSTODIAN_7, m_creature, pPlayer); break;
-                case 8: DoScriptText(WHISPER_CUSTODIAN_8, m_creature, pPlayer); break;
-                case 9: DoScriptText(WHISPER_CUSTODIAN_9, m_creature, pPlayer); break;
-                case 10: DoScriptText(WHISPER_CUSTODIAN_4, m_creature, pPlayer); break;
-                case 13: DoScriptText(WHISPER_CUSTODIAN_10, m_creature, pPlayer); break;
-                case 14: DoScriptText(WHISPER_CUSTODIAN_4, m_creature, pPlayer); break;
-                case 16: DoScriptText(WHISPER_CUSTODIAN_11, m_creature, pPlayer); break;
-                case 17: DoScriptText(WHISPER_CUSTODIAN_12, m_creature, pPlayer); break;
-                case 18: DoScriptText(WHISPER_CUSTODIAN_4, m_creature, pPlayer); break;
-                case 22: DoScriptText(WHISPER_CUSTODIAN_13, m_creature, pPlayer); break;
-                case 23: DoScriptText(WHISPER_CUSTODIAN_4, m_creature, pPlayer); break;
-                case 24:
-                    DoScriptText(WHISPER_CUSTODIAN_14, m_creature, pPlayer);
-                    DoCastSpellIfCan(pPlayer, SPELL_QID_10277);
-                    break;
-            }
         }
+
+        ObjectGuid m_playerGuid;
+
+        uint32 m_uiPoint;                                   // last point reached, or the next one while walking
+        uint32 m_uiStep;
+        uint32 m_uiStopTimer;
+        uint32 m_uiPlayerCheckTimer;
+        bool m_bIsWalking;
+
+        void Reset() override {}
+        void AttackStart(Unit* /*pWho*/) override {}
 
         void MoveInLineOfSight(Unit* pWho) override
         {
-            if (HasEscortState(STATE_ESCORT_ESCORTING))
+            if (m_playerGuid || pWho->GetTypeId() != TYPEID_PLAYER)
             {
                 return;
             }
 
-            if (pWho->GetTypeId() == TYPEID_PLAYER)
+            // Every player has a guide of their own
+            if (m_creature->IsTemporarySummon())
             {
-                if (pWho->HasAura(SPELL_CUSTODIAN_OF_TIME) && ((Player*)pWho)->GetQuestStatus(QUEST_ID_CAVERNS_OF_TIME) == QUEST_STATUS_INCOMPLETE)
+                ObjectGuid const& summonerGuid = static_cast<TemporarySummon*>(m_creature)->GetSummonerGuid();
+                if (summonerGuid.IsPlayer() && summonerGuid != pWho->GetObjectGuid())
                 {
-                    float fRadius = 10.0f;
-
-                    if (InReach(*m_creature, *pWho, fRadius))
-                    {
-                        Start(false, (Player*)pWho);
-                    }
+                    return;
                 }
             }
+
+            if (pWho->HasAura(SPELL_CUSTODIAN_OF_TIME) && IsOnTour(static_cast<Player*>(pWho)) && InReach(*m_creature, *pWho, CUSTODIAN_START_RADIUS))
+            {
+                m_playerGuid = pWho->GetObjectGuid();
+
+                // No strolling around while she talks
+                m_creature->GetMotionMaster()->Clear(false, true);
+                m_creature->GetMotionMaster()->MoveIdle();
+                m_creature->StopMoving();
+                m_creature->SetWalk(true);
+            }
+        }
+
+        void UpdateAI(const uint32 uiDiff) override
+        {
+            if (!m_playerGuid)
+            {
+                return;
+            }
+
+            Player* pPlayer = m_creature->GetMap()->GetPlayer(m_playerGuid);
+
+            if (m_uiPlayerCheckTimer <= uiDiff)
+            {
+                // The credit is the last thing but one, so afterwards the quest is not looked at any more
+                const bool bIsCredited = m_uiStep + 1 >= CUSTODIAN_STEP_COUNT;
+                if (!pPlayer || !InReach(*m_creature, *pPlayer, CUSTODIAN_LOST_RADIUS) || (!bIsCredited && !IsOnTour(pPlayer)))
+                {
+                    m_creature->ForcedDespawn();
+                    return;
+                }
+                m_uiPlayerCheckTimer = 1000;
+            }
+            else
+            {
+                m_uiPlayerCheckTimer -= uiDiff;
+            }
+
+            if (m_bIsWalking)
+            {
+                if (!m_creature->movespline->Finalized())
+                {
+                    return;
+                }
+
+                m_bIsWalking = false;
+                m_uiStopTimer = 0;
+
+                // Nothing to do here
+                if (m_uiStep >= CUSTODIAN_STEP_COUNT || aCustodianSteps[m_uiStep].uiPoint != m_uiPoint)
+                {
+                    WalkOn();
+                    return;
+                }
+            }
+            else
+            {
+                m_uiStopTimer += uiDiff;
+            }
+
+            while (!m_bIsWalking && m_uiStep < CUSTODIAN_STEP_COUNT && m_uiStopTimer >= aCustodianSteps[m_uiStep].uiTime)
+            {
+                if (!DoStep(aCustodianSteps[m_uiStep++], pPlayer))
+                {
+                    return;
+                }
+            }
+        }
+
+    private:
+        static bool IsOnTour(Player* pPlayer)
+        {
+            return pPlayer->GetQuestStatus(QUEST_ID_CAVERNS_OF_TIME) == QUEST_STATUS_INCOMPLETE;
+        }
+
+        void WalkOn()
+        {
+            if (m_uiPoint >= POINT_TOUR_END)
+            {
+                return;
+            }
+
+            CustodianTourPoint const& next = aCustodianPath[m_uiPoint++];
+            m_bIsWalking = true;
+
+            // MovePoint always runs, and the players could not keep up
+            Movement::MoveSplineInit init(*m_creature);
+            init.MoveTo(next.fX, next.fY, next.fZ, true);
+            init.SetWalk(true);
+            init.Launch();
+        }
+
+        // Returns false when she has left
+        bool DoStep(CustodianTourStep const& step, Player* pPlayer)
+        {
+            if (step.uiAction == TOUR_ACTION_LEAVE)
+            {
+                m_creature->ForcedDespawn();
+                return false;
+            }
+
+            if (step.uiAction == TOUR_ACTION_FACE_ANGLE)
+            {
+                m_creature->SetFacingTo(step.fAngle);
+            }
+            else if (step.uiAction == TOUR_ACTION_FACE_PLAYER && pPlayer)
+            {
+                m_creature->SetFacingToObject(pPlayer);
+            }
+
+            if (step.iText && pPlayer)
+            {
+                DoScriptText(step.iText, m_creature, pPlayer);
+            }
+
+            if (step.uiEmote)
+            {
+                m_creature->HandleEmote(step.uiEmote);
+            }
+
+            if (step.uiAction == TOUR_ACTION_CREDIT && pPlayer)
+            {
+                m_creature->CastSpell(pPlayer, SPELL_QID_10277, true);
+            }
+            else if (step.uiAction == TOUR_ACTION_WALK_ON)
+            {
+                WalkOn();
+            }
+
+            return true;
         }
     };
 
