@@ -1158,6 +1158,10 @@ void AddBattlegroundScripts()
 void AddSC_kezan();
 #endif
 
+#if defined(MISTS)
+void AddSC_wandering_isle();
+#endif
+
 // initialize scripts
 void AddScripts()
 {
@@ -1174,6 +1178,10 @@ void AddScripts()
 
 #if defined (CATA) || defined(MISTS)
     AddSC_kezan();
+#endif
+
+#if defined(MISTS)
+    AddSC_wandering_isle();
 #endif
 
     AddBattlegroundScripts();
