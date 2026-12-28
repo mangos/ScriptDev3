@@ -210,10 +210,26 @@ struct boss_reliquary_of_souls : public CreatureScript
                 case NPC_ESSENCE_ANGER:
                     DoScriptText(ANGER_SAY_FREED, pSummoned);
                     break;
+                case NPC_ENSLAVED_SOUL:
+                    // Count the souls, not the casts: a trigger that still evades from an earlier cast brings none
+                    ++m_uiSoulSummonedCount;
+                    break;
             }
 
             // All summons are set in combat
             pSummoned->SetInCombatWithZone();
+
+            // Attack at once: a summon that hasn't begun to fight when the last player dies stays where it is
+            if (Unit* pTarget = pSummoned->SelectAttackingTarget(ATTACKING_TARGET_TOPAGGRO, 0))
+            {
+                pSummoned->AI()->AttackStart(pTarget);
+            }
+            else
+            {
+                // Nobody left to fight: such a summon would never run home, and only that resets the encounter
+                pSummoned->ForcedDespawn();
+                EnterEvadeMode();
+            }
         }
 
         void SummonedCreatureJustDied(Creature* pSummoned) override
@@ -357,7 +373,6 @@ struct boss_reliquary_of_souls : public CreatureScript
                         {
                             if (DoCastSpellIfCan(m_creature, SPELL_SUMMON_ENSLAVED_SOUL) == CAST_OK)
                             {
-                                ++m_uiSoulSummonedCount;
                                 m_uiSummonSoulTimer = 500;
                             }
                         }
