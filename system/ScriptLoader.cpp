@@ -1160,6 +1160,7 @@ void AddSC_kezan();
 
 #if defined(MISTS)
 void AddSC_wandering_isle();
+void AddSC_wandering_isle_temple();
 #endif
 
 // initialize scripts
@@ -1182,6 +1183,7 @@ void AddScripts()
 
 #if defined(MISTS)
     AddSC_wandering_isle();
+    AddSC_wandering_isle_temple();
 #endif
 
     AddBattlegroundScripts();
