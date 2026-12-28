@@ -55,6 +55,15 @@ enum
     NPC_TARREN_MILL_LOOKOUT         = 18094,
     NPC_YOUNG_BLANCHY               = 18651,
 
+    // Ashbringer scene in the Southshore inn
+    NPC_COMMANDER_MOGRAINE          = 20345,
+    NPC_ISILLIEN                    = 20346,
+    NPC_ABBENDIS                    = 20347,
+    NPC_FAIRBANKS                   = 20348,
+    NPC_TIRION_FORDRING             = 20349,
+    NPC_ARCANIST_DOAN               = 20352,
+    NPC_CHEF_JESSEN                 = 20378,
+
     // bosses
     NPC_DRAKE                       = 17848,
     NPC_SKARLOC                     = 17862,
