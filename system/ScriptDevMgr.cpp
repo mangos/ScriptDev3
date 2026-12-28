@@ -267,7 +267,7 @@ bool SD3::GossipHello(Player* pPlayer, Creature* pCreature)
         return false;
     }
 
-    //pPlayer->PlayerTalkClass->ClearMenus();
+    pPlayer->PlayerTalkClass->ClearMenus();
 
     return pTempScript->ToCreatureScript()->OnGossipHello(pPlayer, pCreature);
 }
@@ -287,7 +287,7 @@ bool SD3::GOGossipHello(Player* pPlayer, GameObject* pGo)
         return false;
     }
 
-    //pPlayer->PlayerTalkClass->ClearMenus();
+    pPlayer->PlayerTalkClass->ClearMenus();
 
     return pTempScript->ToGameObjectScript()->OnGossipHello(pPlayer, pGo);
 }
