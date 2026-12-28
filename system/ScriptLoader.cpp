@@ -1160,6 +1160,7 @@ void AddSC_kezan();
 
 #if defined(MISTS)
 void AddSC_wandering_isle();
+void AddSC_wandering_isle_airship();
 void AddSC_wandering_isle_spirits();
 void AddSC_wandering_isle_temple();
 #endif
@@ -1184,6 +1185,7 @@ void AddScripts()
 
 #if defined(MISTS)
     AddSC_wandering_isle();
+    AddSC_wandering_isle_airship();
     AddSC_wandering_isle_spirits();
     AddSC_wandering_isle_temple();
 #endif
