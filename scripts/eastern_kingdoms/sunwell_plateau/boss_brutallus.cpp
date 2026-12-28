@@ -161,6 +161,10 @@ struct boss_brutallus : public CreatureScript
 
             DoScriptText(YELL_AGGRO, m_creature);
 
+            // The charge of the intro slows his own swings to a crawl: don't take that swing timer into the fight
+            m_creature->RemoveAurasDueToSpell(SPELL_CHARGE);
+            m_creature->resetAttackTimer();
+
             if (m_pInstance)
             {
                 m_pInstance->SetData(TYPE_BRUTALLUS, IN_PROGRESS);
@@ -332,7 +336,8 @@ struct boss_brutallus : public CreatureScript
                 case YELL_MADR_INTRO:
                     if (Creature* pMadrigosa = m_pInstance->GetSingleCreatureFromStorage(NPC_MADRIGOSA))
                     {
-                        pMadrigosa->GetMotionMaster()->MovePoint(POINT_MOVE_GROUND, aMadrigosaLoc[0].m_fX, aMadrigosaLoc[0].m_fY, aMadrigosaLoc[0].m_fZ);
+                        // Fly straight down: a generated path ends at a walkable spot 15 yards above the arena
+                        pMadrigosa->GetMotionMaster()->MovePoint(POINT_MOVE_GROUND, aMadrigosaLoc[0].m_fX, aMadrigosaLoc[0].m_fY, aMadrigosaLoc[0].m_fZ, false);
                     }
                     break;
                 case YELL_INTRO:
@@ -357,7 +362,7 @@ struct boss_brutallus : public CreatureScript
                     m_bCanDoMeleeAttack = false;
                     if (Creature* pMadrigosa = m_pInstance->GetSingleCreatureFromStorage(NPC_MADRIGOSA))
                     {
-                        pMadrigosa->GetMotionMaster()->MovePoint(POINT_MOVE_ICE_BLOCK, aMadrigosaLoc[1].m_fX, aMadrigosaLoc[1].m_fY, aMadrigosaLoc[1].m_fZ);
+                        pMadrigosa->GetMotionMaster()->MovePoint(POINT_MOVE_ICE_BLOCK, aMadrigosaLoc[1].m_fX, aMadrigosaLoc[1].m_fY, aMadrigosaLoc[1].m_fZ, false);
                         pMadrigosa->HandleEmote(EMOTE_ONESHOT_LIFTOFF);
                         pMadrigosa->SetLevitate(true);
                     }
@@ -385,7 +390,7 @@ struct boss_brutallus : public CreatureScript
                 case POINT_MOVE_GROUND:
                     if (Creature* pMadrigosa = m_pInstance->GetSingleCreatureFromStorage(NPC_MADRIGOSA))
                     {
-                        pMadrigosa->GetMotionMaster()->MovePoint(POINT_MOVE_GROUND, aMadrigosaLoc[0].m_fX, aMadrigosaLoc[0].m_fY, aMadrigosaLoc[0].m_fZ);
+                        pMadrigosa->GetMotionMaster()->MovePoint(POINT_MOVE_GROUND, aMadrigosaLoc[0].m_fX, aMadrigosaLoc[0].m_fY, aMadrigosaLoc[0].m_fZ, false);
                     }
                     m_uiMadrigosaSpellTimer = 0;
                     break;
@@ -403,7 +408,9 @@ struct boss_brutallus : public CreatureScript
                     {
                         m_creature->GetMotionMaster()->MoveChase(m_creature->getVictim());
                     }
-                    DoCastSpellIfCan(m_creature, SPELL_CHARGE);
+                    // Break free first: while a pulse of Encapsulate is on its way he counts as casting, and the charge would be lost
+                    m_creature->RemoveAurasDueToSpell(SPELL_ENCAPSULATE);
+                    DoCastSpellIfCan(m_creature, SPELL_CHARGE, CAST_INTERRUPT_PREVIOUS);
                     break;
                 case YELL_INTRO_KILL_MADRIGOSA:
                     // Face the players
