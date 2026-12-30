@@ -71,7 +71,12 @@ enum
     YELL_SCAMP_FRIENDS          = -1860004,
     YELL_SCAMP_RUN              = -1860005,
 
-    SPELL_SEE_MIN_AT_CART       = 84761,                    // shows the Min who stays at the cart
+    // They show the copies that belong to the player's part of the story
+    SPELL_SEE_MIN_AT_POND       = 47396,                    // Min, until he has reached his cart
+    SPELL_SEE_MIN_AT_CART       = 84761,                    // the Min who stays at the cart
+    SPELL_SEE_EXERCISE          = 95477,                    // Aysa on the poles, Lorvo beside the road
+    SPELL_SEE_LORVO_AT_PIER     = 94567,
+    SPELL_SEE_AYSA_AT_PIER      = 90161,
 
     EMOTE_STATE_THREATENED      = 512,
 
@@ -174,6 +179,14 @@ struct npc_min_dimwind : public CreatureScript
             }
         }
 
+        // Aysa ends her exercise and Lorvo joins her while the player is still away
+        void MoveToPier(Player* pPlayer)
+        {
+            pPlayer->RemoveAurasDueToSpell(SPELL_SEE_EXERCISE);
+            pPlayer->CastSpell(pPlayer, SPELL_SEE_LORVO_AT_PIER, true);
+            pPlayer->CastSpell(pPlayer, SPELL_SEE_AYSA_AT_PIER, true);
+        }
+
         // From now on whoever rescued him sees the Min who stays at the cart
         void ShowMinAtCart()
         {
@@ -181,9 +194,10 @@ struct npc_min_dimwind : public CreatureScript
             for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
             {
                 Player* pPlayer = itr->getSource();
-                if (pPlayer && pPlayer->IsInWorld() && !pPlayer->HasAura(SPELL_SEE_MIN_AT_CART) &&
+                if (pPlayer && pPlayer->IsInWorld() && pPlayer->HasAura(SPELL_SEE_MIN_AT_POND) &&
                     pPlayer->GetQuestStatus(QUEST_THE_MISSING_DRIVER) == QUEST_STATUS_COMPLETE)
                 {
+                    pPlayer->RemoveAurasDueToSpell(SPELL_SEE_MIN_AT_POND);
                     pPlayer->CastSpell(pPlayer, SPELL_SEE_MIN_AT_CART, true);
                 }
             }
@@ -244,6 +258,12 @@ struct npc_min_dimwind : public CreatureScript
             }
             m_uiCheckTimer = 500;
 
+            // Whoever logged out during the scene has missed its end
+            if (!IsInScene())
+            {
+                ShowMinAtCart();
+            }
+
             // Also while Min is away: nobody has to wait for the next rescue
             float fX, fY, fZ;
             m_creature->GetRespawnCoord(fX, fY, fZ);
@@ -253,6 +273,7 @@ struct npc_min_dimwind : public CreatureScript
                 if (NeedsIsleCredit(pPlayer, QUEST_THE_MISSING_DRIVER, NPC_MIN_DIMWIND))
                 {
                     pPlayer->KilledMonsterCredit(NPC_MIN_DIMWIND, m_creature->GetObjectGuid());
+                    MoveToPier(pPlayer);
                     if (!IsInScene())
                     {
                         StartScene(aMinCues, countof(aMinCues));
