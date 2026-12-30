@@ -305,6 +305,7 @@ enum
     NPC_TUSHUI_MONK             = 59649,
 
     SPELL_MEDITATION_BAR        = 116421,
+    SPELL_SEE_SHANG_XI_AT_CAVE  = 49417,                    // he comes when the meditation is over
     SPELL_GHOST_VISUAL          = 22650,
 
     SAY_AYSA_MEET_ME            = -1860006,
@@ -479,6 +480,22 @@ struct npc_aysa_meditation : public CreatureScript
             }
         }
 
+        // The bar has done its work, and Master Shang Xi waits outside
+        void CallMasterShangXi()
+        {
+            std::list<Player*> lPlayers = GetIslePlayers(m_creature, m_creature->GetPositionX(),
+                m_creature->GetPositionY(), m_creature->GetPositionZ(), 60.0f, 10.0f);
+            for (Player* pPlayer : lPlayers)
+            {
+                if (pPlayer->GetQuestStatus(QUEST_THE_WAY_OF_THE_TUSHUI) == QUEST_STATUS_COMPLETE &&
+                    pPlayer->HasAura(SPELL_MEDITATION_BAR))
+                {
+                    pPlayer->RemoveAurasDueToSpell(SPELL_MEDITATION_BAR);
+                    pPlayer->CastSpell(pPlayer, SPELL_SEE_SHANG_XI_AT_CAVE, true);
+                }
+            }
+        }
+
         void EndMeditation()
         {
             if (Creature* pLiFei = m_creature->GetMap()->GetCreature(m_liFeiGuid))
@@ -526,6 +543,7 @@ struct npc_aysa_meditation : public CreatureScript
                     break;
                 case CUE_AYSA_CREDIT:
                     CreditIslePlayers(m_creature, QUEST_THE_WAY_OF_THE_TUSHUI, NPC_MASTER_LI_FEI, 60.0f);
+                    CallMasterShangXi();
                     break;
                 case CUE_AYSA_PATH:
                     DoScriptText(SAY_AYSA_PATH, m_creature);
