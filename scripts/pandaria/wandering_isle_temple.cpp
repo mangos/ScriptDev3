@@ -387,6 +387,9 @@ struct npc_aysa_tushui : public CreatureScript
             pPlayer->SummonCreature(NPC_AYSA_GUIDE, pCreature->GetPositionX(),
                 pCreature->GetPositionY(), pCreature->GetPositionZ(),
                 pCreature->GetOrientation(), TEMPSPAWN_TIMED_OR_DEAD_DESPAWN, 30000);
+
+            // The guide takes her place
+            pPlayer->RemoveAurasDueToSpell(SPELL_SEE_AYSA_AT_PIER);
         }
         return true;
     }
