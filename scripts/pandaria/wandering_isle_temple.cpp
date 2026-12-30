@@ -62,7 +62,6 @@ enum
     QUEST_THE_MISSING_DRIVER    = 29419,
 
     NPC_MIN_DIMWIND             = 54855,
-    NPC_MIN_DIMWIND_CART        = 54785,
     NPC_AMBERLEAF_SCAMP         = 54130,
 
     SAY_MIN_THANKS              = -1860000,
@@ -72,6 +71,8 @@ enum
     YELL_SCAMP_FRIENDS          = -1860004,
     YELL_SCAMP_RUN              = -1860005,
 
+    SPELL_SEE_MIN_AT_CART       = 84761,                    // shows the Min who stays at the cart
+
     EMOTE_STATE_THREATENED      = 512,
 
     CUE_MIN_SCAMPS_FLEE         = 1,
@@ -80,7 +81,10 @@ enum
     CUE_MIN_RUN                 = 4,
     CUE_MIN_YELL                = 5,
     CUE_MIN_HELLO_CART          = 6,
-    CUE_MIN_RETURN              = 7,
+    CUE_MIN_WALK                = 7,
+    CUE_MIN_FACE_CART           = 8,
+    CUE_MIN_HAND_OVER           = 9,
+    CUE_MIN_RETURN              = 10,
 };
 
 static const SceneCue aMinCues[] =
@@ -92,10 +96,13 @@ static const SceneCue aMinCues[] =
     { 15059, CUE_MIN_YELL },
     { 22703, CUE_MIN_YELL },
     { 38365, CUE_MIN_HELLO_CART },
-    { 40000, CUE_MIN_RETURN },
+    { 40284, CUE_MIN_WALK },
+    { 49000, CUE_MIN_FACE_CART },
+    { 50315, CUE_MIN_HAND_OVER },
+    { 50815, CUE_MIN_RETURN },
 };
 
-// From the pond up to the overturned cart, where another Min already stands
+// From the pond up to the overturned cart
 static const ScenePoint aMinRoute[] =
 {
     { 1411.8f, 3536.4f, 87.4f }, { 1407.8f, 3542.1f, 88.4f },
@@ -107,6 +114,16 @@ static const ScenePoint aMinRoute[] =
     { 1323.0f, 3544.1f, 98.5f }, { 1315.6f, 3536.4f, 100.0f },
     { 1306.5f, 3529.6f, 99.6f }, { 1298.5f, 3526.8f, 98.8f },
 };
+
+// Around the cart, to the place of the Min who stays there
+static const ScenePoint aMinCartWalk[] =
+{
+    { 1297.0f, 3522.4f, 99.8f }, { 1295.5f, 3518.5f, 100.7f },
+    { 1291.6f, 3517.4f, 100.3f }, { 1288.1f, 3518.9f, 98.8f },
+    { 1286.5f, 3522.4f, 97.6f },
+};
+
+static const float MIN_CART_FACING = 0.576f;
 
 struct npc_min_dimwind : public CreatureScript
 {
@@ -157,11 +174,28 @@ struct npc_min_dimwind : public CreatureScript
             }
         }
 
+        // From now on whoever rescued him sees the Min who stays at the cart
+        void ShowMinAtCart()
+        {
+            Map::PlayerList const& players = m_creature->GetMap()->GetPlayers();
+            for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+            {
+                Player* pPlayer = itr->getSource();
+                if (pPlayer && pPlayer->IsInWorld() && !pPlayer->HasAura(SPELL_SEE_MIN_AT_CART) &&
+                    pPlayer->GetQuestStatus(QUEST_THE_MISSING_DRIVER) == QUEST_STATUS_COMPLETE)
+                {
+                    pPlayer->CastSpell(pPlayer, SPELL_SEE_MIN_AT_CART, true);
+                }
+            }
+        }
+
         void DoCue(uint32 uiAction) override
         {
             switch (uiAction)
             {
                 case CUE_MIN_SCAMPS_FLEE:
+                    // He reaches his cart even if nobody follows him
+                    m_creature->SetActiveObjectState(true);
                     ChaseOffScamps();
                     break;
                 case CUE_MIN_THANKS:
@@ -178,16 +212,23 @@ struct npc_min_dimwind : public CreatureScript
                     DoScriptText(YELL_MIN_CART, m_creature);
                     break;
                 case CUE_MIN_HELLO_CART:
-                    if (Creature* pMin = GetClosestCreatureWithEntry(m_creature, NPC_MIN_DIMWIND_CART, 40.0f))
-                    {
-                        DoScriptText(SAY_MIN_HELLO_CART, pMin);
-                    }
+                    DoScriptText(SAY_MIN_HELLO_CART, m_creature);
+                    break;
+                case CUE_MIN_WALK:
+                    MoveAlongPoints(m_creature, aMinCartWalk, countof(aMinCartWalk), 2.5f);
+                    break;
+                case CUE_MIN_FACE_CART:
+                    m_creature->SetFacingTo(MIN_CART_FACING);
+                    break;
+                case CUE_MIN_HAND_OVER:
+                    ShowMinAtCart();
                     break;
                 case CUE_MIN_RETURN:
                 {
                     float fX, fY, fZ, fO;
                     m_creature->GetRespawnCoord(fX, fY, fZ, &fO);
                     m_creature->NearTeleportTo(fX, fY, fZ, fO);
+                    m_creature->SetActiveObjectState(false);
                     Reset();
                     break;
                 }
