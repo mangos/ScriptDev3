@@ -1162,6 +1162,7 @@ void AddSC_kezan();
 void AddSC_wandering_isle();
 void AddSC_wandering_isle_airship();
 void AddSC_wandering_isle_carts();
+void AddSC_wandering_isle_shrine();
 void AddSC_wandering_isle_spirits();
 void AddSC_wandering_isle_temple();
 #endif
@@ -1188,6 +1189,7 @@ void AddScripts()
     AddSC_wandering_isle();
     AddSC_wandering_isle_airship();
     AddSC_wandering_isle_carts();
+    AddSC_wandering_isle_shrine();
     AddSC_wandering_isle_spirits();
     AddSC_wandering_isle_temple();
 #endif
