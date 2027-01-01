@@ -1158,6 +1158,15 @@ void AddBattlegroundScripts()
 void AddSC_kezan();
 #endif
 
+#if defined(MISTS)
+void AddSC_wandering_isle();
+void AddSC_wandering_isle_airship();
+void AddSC_wandering_isle_carts();
+void AddSC_wandering_isle_shrine();
+void AddSC_wandering_isle_spirits();
+void AddSC_wandering_isle_temple();
+#endif
+
 // initialize scripts
 void AddScripts()
 {
@@ -1174,6 +1183,15 @@ void AddScripts()
 
 #if defined (CATA) || defined(MISTS)
     AddSC_kezan();
+#endif
+
+#if defined(MISTS)
+    AddSC_wandering_isle();
+    AddSC_wandering_isle_airship();
+    AddSC_wandering_isle_carts();
+    AddSC_wandering_isle_shrine();
+    AddSC_wandering_isle_spirits();
+    AddSC_wandering_isle_temple();
 #endif
 
     AddBattlegroundScripts();

@@ -523,6 +523,15 @@ file(GLOB sources_raid_ek_bh scripts/eastern_kingdoms/baradin_hold/*.cpp scripts
 endif()
 # --- END IF ---
 
+# --- FOUR ONLY ---
+if ("${MANGOS_EXP}" STREQUAL "MISTS")
+#Pandaria Scripts
+file(GLOB sources_pandaria scripts/pandaria/*.cpp scripts/pandaria/*.h)
+    LIST(APPEND mangosscript_LIB_SRCS ${sources_pandaria})
+    source_group("Pandaria Scripts" FILES ${sources_pandaria})
+endif()
+# --- END IF ---
+
 #WorldScript: Scarlet Enclave
 file(GLOB sources_world_scarlet_enclave scripts/eastern_kingdoms/scarlet_enclave/*.cpp scripts/eastern_kingdoms/scarlet_enclave/*.h)
   LIST(APPEND mangosscript_LIB_SRCS ${sources_world_scarlet_enclave})
