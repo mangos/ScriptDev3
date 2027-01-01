@@ -755,6 +755,8 @@ enum
     SAY_JI_ON_IT                = -1860023,
     SAY_AYSA_YES_MASTER         = -1860024,
 
+    STUDENTS_WAIT               = 5 * MINUTE * IN_MILLISECONDS,
+
     CUE_TEMPLE_CONQUERED        = 1,
     CUE_TEMPLE_PROBLEM          = 2,
     CUE_TEMPLE_SPIRITS          = 3,
@@ -948,6 +950,7 @@ struct npc_huo_follower : public CreatureScript
                 m_bArrived = true;
                 pPlayer->KilledMonsterCredit(NPC_FIRE_AT_TEMPLE_CREDIT);
                 DoScriptText(SAY_SHANG_XI_WELCOME_HUO, pShangXi, pPlayer);
+                SendAIEvent(AI_EVENT_CUSTOM_A, pPlayer, pShangXi);
 
                 m_creature->GetMotionMaster()->Clear();
                 m_creature->GetMotionMaster()->MoveIdle();
@@ -963,15 +966,20 @@ struct npc_huo_follower : public CreatureScript
     }
 };
 
+// His students come when the temple flames burn again. He speaks to them and the player
+// as soon as Huo is handed over, and has his next quest only when he has finished.
 struct npc_master_shang_xi_temple : public CreatureScript
 {
     npc_master_shang_xi_temple() : CreatureScript("npc_master_shang_xi_temple") {}
 
     struct npc_master_shang_xi_templeAI : public isle_actorAI
     {
-        explicit npc_master_shang_xi_templeAI(Creature* pCreature) : isle_actorAI(pCreature)
+        explicit npc_master_shang_xi_templeAI(Creature* pCreature) : isle_actorAI(pCreature),
+            m_uiStudentsTimer(0)
         {
         }
+
+        uint32 m_uiStudentsTimer;
 
         ObjectGuid m_playerGuid;
         ObjectGuid m_aysaGuid;
@@ -980,12 +988,64 @@ struct npc_master_shang_xi_temple : public CreatureScript
         Creature* SummonStudent(uint32 uiEntry, float fX, float fY, float fZ, ScenePoint const& to)
         {
             Creature* pStudent = m_creature->SummonCreature(uiEntry, fX, fY, fZ, 2.8f,
-                                                            TEMPSPAWN_TIMED_OR_DEAD_DESPAWN, 80000);
+                                                            TEMPSPAWN_DEAD_DESPAWN, 0);
             if (pStudent)
             {
                 pStudent->GetMotionMaster()->MovePoint(1, to.fX, to.fY, to.fZ);
             }
             return pStudent;
+        }
+
+        void ReceiveAIEvent(AIEventType eventType, Creature* /*pSender*/, Unit* /*pInvoker*/, uint32 /*uiMiscValue*/) override
+        {
+            if (eventType == AI_EVENT_CUSTOM_A && !IsInScene())
+            {
+                GatherStudents();
+            }
+        }
+
+        // They wait a few minutes for the player to hand in the quest
+        void GatherStudents()
+        {
+            m_uiStudentsTimer = STUDENTS_WAIT;
+            Map* pMap = m_creature->GetMap();
+            if (pMap->GetCreature(m_aysaGuid) && pMap->GetCreature(m_jiGuid))
+            {
+                return;
+            }
+            DismissStudents();
+            Creature* pAysa = SummonStudent(NPC_AYSA_TEMPLE, 968.27f, 3602.21f, 196.64f,
+                                            { 966.37f, 3602.76f, 196.48f });
+            m_aysaGuid = pAysa ? pAysa->GetObjectGuid() : ObjectGuid();
+            Creature* pJi = SummonStudent(NPC_JI_TEMPLE, 971.56f, 3607.80f, 195.71f,
+                                          { 966.15f, 3607.09f, 196.51f });
+            m_jiGuid = pJi ? pJi->GetObjectGuid() : ObjectGuid();
+        }
+
+        void DismissStudents()
+        {
+            for (ObjectGuid const& guid : { m_aysaGuid, m_jiGuid })
+            {
+                if (Creature* pStudent = m_creature->GetMap()->GetCreature(guid))
+                {
+                    pStudent->ForcedDespawn();
+                }
+            }
+        }
+
+        void UpdateActor(uint32 uiDiff) override
+        {
+            if (!m_uiStudentsTimer || IsInScene())
+            {
+                return;
+            }
+            if (m_uiStudentsTimer > uiDiff)
+            {
+                m_uiStudentsTimer -= uiDiff;
+                return;
+            }
+            m_uiStudentsTimer = 0;
+            DismissStudents();
         }
 
         void Begin(Player* pPlayer)
@@ -995,12 +1055,9 @@ struct npc_master_shang_xi_temple : public CreatureScript
                 return;
             }
             m_playerGuid = pPlayer->GetObjectGuid();
-            Creature* pAysa = SummonStudent(NPC_AYSA_TEMPLE, 968.27f, 3602.21f, 196.64f,
-                                            { 966.37f, 3602.76f, 196.48f });
-            m_aysaGuid = pAysa ? pAysa->GetObjectGuid() : ObjectGuid();
-            Creature* pJi = SummonStudent(NPC_JI_TEMPLE, 971.56f, 3607.80f, 195.71f,
-                                          { 966.15f, 3607.09f, 196.51f });
-            m_jiGuid = pJi ? pJi->GetObjectGuid() : ObjectGuid();
+            GatherStudents();
+            m_uiStudentsTimer = 0;
+            m_creature->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
             StartScene(aTempleCues, countof(aTempleCues));
         }
 
@@ -1043,6 +1100,11 @@ struct npc_master_shang_xi_temple : public CreatureScript
                     break;
                 case CUE_TEMPLE_YOU:
                     DoScriptText(SAY_SHANG_XI_YOU, m_creature, pPlayer);
+                    m_creature->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+                    if (pPlayer)
+                    {
+                        pPlayer->SendQuestGiverStatusMultiple();
+                    }
                     break;
             }
         }
