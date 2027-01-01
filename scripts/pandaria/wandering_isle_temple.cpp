@@ -40,7 +40,7 @@
  * npc_aysa_meditation
  * spell_summon_living_air
  * npc_living_air
- * spell_fan_the_flames
+ * npc_huo_resting
  * npc_huo
  * npc_huo_follower
  * npc_master_shang_xi_temple
@@ -736,6 +736,14 @@ enum
     NPC_FIRE_AT_TEMPLE_CREDIT   = 61128,
 
     SPELL_BLESSING_OF_HUO       = 102630,
+    SPELL_FAN_THE_FLAMES        = 102522,
+    SPELL_FAN_THROW_WOOD        = 109090,
+    SPELL_FAN_BLOW_AIR          = 109095,
+    SPELL_FAN_BLOW_AIR_BIG      = 109105,
+    SPELL_FAN_BLOW_AIR_BIGGER   = 109109,
+
+    FAN_TICK                    = 750,
+    FAN_TICKS                   = 14,
 
     SAY_SHANG_XI_WELCOME_HUO    = -1860016,
     SAY_SHANG_XI_CONQUERED      = -1860017,
@@ -771,20 +779,75 @@ static const SceneCue aTempleCues[] =
 
 static const ScenePoint aTempleBrazier = { 955.12f, 3604.04f, 200.72f };
 
-struct spell_fan_the_flames : public SpellScript
+// He sleeps in his brazier. Huo's Offerings are a spell of twelve seconds, in which
+// the player feeds him and fans his flames harder and harder; the last blow wakes him.
+struct npc_huo_resting : public CreatureScript
 {
-    spell_fan_the_flames() : SpellScript("spell_fan_the_flames") {}
+    npc_huo_resting() : CreatureScript("npc_huo_resting") {}
 
-    bool EffectDummy(Unit* pCaster, uint32 /*uiSpellId*/, SpellEffectIndex /*uiEffIndex*/,
-                     Object* pTarget, ObjectGuid /*originalCasterGuid*/) override
+    struct npc_huo_restingAI : public isle_actorAI
     {
-        Player* pPlayer = pCaster->ToPlayer();
-        if (pTarget && pTarget->GetEntry() == NPC_HUO &&
-            NeedsIsleCredit(pPlayer, QUEST_HUO, NPC_HUO))
+        explicit npc_huo_restingAI(Creature* pCreature) : isle_actorAI(pCreature),
+            m_uiTickTimer(FAN_TICK)
         {
-            pPlayer->KilledMonsterCredit(NPC_HUO, pTarget->GetObjectGuid());
         }
-        return true;
+
+        uint32 m_uiTickTimer;
+        std::map<ObjectGuid, uint32> m_mTicks;
+
+        static uint32 GetFanSpell(uint32 uiTick)
+        {
+            if (uiTick <= 4)
+            {
+                return SPELL_FAN_THROW_WOOD;
+            }
+            if (uiTick <= 9)
+            {
+                return SPELL_FAN_BLOW_AIR;
+            }
+            return uiTick < FAN_TICKS ? SPELL_FAN_BLOW_AIR_BIG : SPELL_FAN_BLOW_AIR_BIGGER;
+        }
+
+        void UpdateActor(uint32 uiDiff) override
+        {
+            if (m_uiTickTimer > uiDiff)
+            {
+                m_uiTickTimer -= uiDiff;
+                return;
+            }
+            // Carry the delay over: the spell ends soon after the last blow
+            m_uiTickTimer = FAN_TICK - std::min<uint32>(uiDiff - m_uiTickTimer, FAN_TICK);
+
+            // Whoever stops fanning has to begin again
+            std::map<ObjectGuid, uint32> mTicks;
+            std::list<Player*> lPlayers = GetIslePlayers(m_creature, m_creature->GetPositionX(),
+                m_creature->GetPositionY(), m_creature->GetPositionZ(), 20.0f, 10.0f);
+            for (Player* pPlayer : lPlayers)
+            {
+                if (!pPlayer->HasAura(SPELL_FAN_THE_FLAMES) ||
+                    !NeedsIsleCredit(pPlayer, QUEST_HUO, NPC_HUO))
+                {
+                    continue;
+                }
+
+                uint32 uiTick = m_mTicks[pPlayer->GetObjectGuid()] + 1;
+                pPlayer->CastSpell(m_creature, GetFanSpell(uiTick), true);
+                if (uiTick < FAN_TICKS)
+                {
+                    mTicks[pPlayer->GetObjectGuid()] = uiTick;
+                }
+                else if (NeedsIsleCredit(pPlayer, QUEST_HUO, NPC_HUO))
+                {
+                    pPlayer->KilledMonsterCredit(NPC_HUO, m_creature->GetObjectGuid());
+                }
+            }
+            m_mTicks.swap(mTicks);
+        }
+    };
+
+    CreatureAI* GetAI(Creature* pCreature) override
+    {
+        return new npc_huo_restingAI(pCreature);
     }
 };
 
@@ -1019,7 +1082,7 @@ void AddSC_wandering_isle_temple()
     s->RegisterSelf();
     s = new npc_living_air();
     s->RegisterSelf();
-    s = new spell_fan_the_flames();
+    s = new npc_huo_resting();
     s->RegisterSelf();
     s = new npc_huo();
     s->RegisterSelf();
