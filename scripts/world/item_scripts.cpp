@@ -311,11 +311,11 @@ struct item_petrov_cluster_bombs : public ItemScript
 
 void AddSC_item_scripts()
 {
-#if defined (CLASSIC) || (TBC) || defined (WOTLK) || defined (CATA) || defined (MISTS)
     Script* s;
-    s = new item_gossip_test();
-    s->RegisterSelf();
-#endif
+
+    // An example for developers: register it here to try it with an item
+    // s = new item_gossip_test();
+    // s->RegisterSelf();
 
 #if defined (TBC) || defined (WOTLK) || defined (CATA) || defined (MISTS)
     s = new item_ogre_brew();
