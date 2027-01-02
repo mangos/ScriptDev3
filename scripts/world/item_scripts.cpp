@@ -313,8 +313,10 @@ void AddSC_item_scripts()
 {
 #if defined (CLASSIC) || (TBC) || defined (WOTLK) || defined (CATA) || defined (MISTS)
     Script* s;
+    // A demonstration script that no database assigns: register it quietly, so a plain
+    // server does not report it as a missing ScriptName on every start.
     s = new item_gossip_test();
-    s->RegisterSelf();
+    s->RegisterSelf(false);
 #endif
 
 #if defined (TBC) || defined (WOTLK) || defined (CATA) || defined (MISTS)
